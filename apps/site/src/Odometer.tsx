@@ -42,7 +42,7 @@ export function Odometer() {
       </a>
       <span className="tip" role="tooltip" id="odo-tip">
         {count} changes so far{last}. Every edit you make in seqno gets a number like this in its
-        edit log. That&apos;s the name: seqno, short for sequence number.
+        edit log. That’s the name: seqno, short for sequence number.
       </span>
     </span>
   )

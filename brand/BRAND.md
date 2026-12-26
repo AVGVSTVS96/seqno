@@ -51,17 +51,19 @@ Rules:
 - **Smallest sizes:** wordmark 20px tall, mark 16px. Below that, set "seqno" in Wix Madefor Display 700.
 - **Color pairs only:** ink on paper, ink on apricot, apricot or paper-dark on dark. The tile is always apricot with an ink mark, or one solid color with the mark cut out (`*-mono.svg`). Never put the apricot tile on apricot.
 - **Never** outline, stretch, rotate, add effects to, or recolor the º on its own.
-- **Grain** only on the hero wordmark and the link preview. Everywhere else the logo is clean.
+- **Grain** on the logo only in the hero wordmark and the link preview. Everywhere else the logo is clean.
 
 ## Type
 
-All three families are under the SIL Open Font License and self-hosted from `fonts/` (latin subset, woff2, licenses next to them).
+The three brand families are under the SIL Open Font License and self-hosted from `fonts/` (latin subset, woff2, licenses next to them).
 
 | family                  | file                                                              | use                                 |
 | ----------------------- | ----------------------------------------------------------------- | ----------------------------------- |
 | **Wix Madefor Display** | `wix-madefor-display.woff2` (variable wght 400–800)               | logo, headlines, taglines           |
 | **Wix Madefor Text**    | `wix-madefor-text.woff2`, `-italic.woff2` (variable wght 400–800) | body, UI, buttons                   |
 | **Commit Mono**         | `commit-mono-400.woff2`, `commit-mono-500.woff2`                  | labels, numbers, the odometer, code |
+
+Inter is only for redrawn pages of the app, because the app uses it.
 
 Display and Text were drawn as one family: Display is tighter for big sizes, Text is opened up for small ones. The Display's round o and q are the same circle as the bullet, which is why the wordmark and the creatures belong together. Commit Mono has the warmth of a typewriter, fixed-width figures for the odometer, and is a face Bassim saved himself.
 
@@ -120,9 +122,9 @@ Contrast ratios are against `--paper` (or the field, for field tokens). OKLCH so
 ## Grid and spacing
 
 - **The row is 24px.** The outliner's row and indent are both 24. The field's dot grid is 24px, with dots at the center of each cell (`radial-gradient(circle, var(--grid-dot) 1px, transparent 1.4px) 0 0 / 24px 24px`), so a bullet always lands on a dot. A dot is an empty row; a bullet is a row with something in it.
-- **Spacing steps by 8:** 4 · 8 · 16 · 24 · 32 · 48 · 72 · 96 · 120. Sections are 120 apart on desktop, 72 on mobile.
-- **Page:** 1128px max content width, 24px gutters, hero full-bleed.
-- **Corners:** 6 for small UI (kbd, chips, inputs), 12 for cards and screenshot frames, fully round for buttons and pills. App icon: superellipse.
+- **Spacing steps by 8:** 4 · 8 · 16 · 24 · 32 · 48 · 72 · 96 · 120. Page tiles are 8 apart.
+- **Page:** tiles up to 1720px wide, 20 to 40px inside each, fields full-bleed.
+- **Corners:** 6 for small UI (kbd, chips, inputs), 12 to 14 for cards and screenshot frames, fully round for buttons and pills. App icon: superellipse.
 - **Lines:** 1px `--hair` rings instead of borders. No drop shadows except screenshot frames: `0 0 0 1px var(--hair), 0 30px 60px -30px rgb(37 23 13 / .25)`.
 
 ## Motifs
@@ -132,7 +134,7 @@ Contrast ratios are against `--paper` (or the field, for field tokens). OKLCH so
 3. **The dot-grid page.** The 24px dot grid on the field (20% ink), and at 12% on quiet paper panels. Never behind running text.
 4. **Copy as outlines.** Taglines, feature lists and diagram details are set as real outlines with the app's row, indent and guide. Page sections are blocks too: an 8px bullet beside each section title and a 1px guide line down the section's left edge.
 5. **The sequence number.** `Nº 0194` in Commit Mono in a ruled counter: the seqno repo's real commit count. It rolls only when the number changed since your last visit.
-6. **Grain.** Soft, still grain on the big wordmark, like ink on rough paper. Only on the hero and the link preview.
+6. **Grain.** Soft, still grain, like ink on rough paper. On the big wordmark, the link preview, the log's number, and the closing field's top edge.
 
 ## Iconography
 
@@ -161,7 +163,7 @@ export const fade = { duration: 0.16, ease: [0.23, 1, 0.32, 1] } as const // col
 In stiffness and damping (mass 1): fast 685 / 52.4, base 224 / 25.4, slow 76 / 13.1. Wrap the app in `<MotionConfig reducedMotion="user">`.
 
 - Buttons scale to 0.97 on press with `spring.fast`. Links fade color with `fade`.
-- Outlines in page sections land once as they scroll into view: each row has its own `whileInView` with `viewport={{ once: true }}`, the bullet scales from 0 and the text rises 8px with `spring.base`. Rows land in page order because they enter the viewport in page order, not because of a delay.
+- Text and pictures in page sections don't fade in on scroll. The log replays its first edits once when it comes into view, and stops at the first touch.
 
 ### The hero: scattered thoughts settle into outlines
 
@@ -171,6 +173,7 @@ The hero is a dot-grid page in the field color with little outlines on it. On lo
 - **Outlines:** 9 of them at 1440 × 900, 3 to 6 rows each, depth 0–2, text bars 3–7 columns wide, placed on the grid away from the tagline, wordmark, label and top bar. Scale the count with area (about one per 130,000 px², 4 to 12).
 - **Swimming:** a smooth flow field at 34 px/s, plus alignment and separation with neighbors within 56px, plus a soft wall 48px from each edge.
 - **Waking:** a bullet within 150px of a pointer moving faster than 40 px/s gets its "loose" value set near 1. Loose decays with τ = 1.4 s. Loose bullets swim; settled bullets home in. The blend uses smoothstep on the loose value.
+- **Startling:** a click scatters every bullet within 240px, up to 560 px/s.
 - **Fleeing:** within 110px of a moving pointer, push away at up to 2600 px/s², falling off with the square of distance. Speed caps at 620 px/s.
 - **Homing:** steer toward the slot at up to 220 px/s, desired speed 4 × distance, steering gain 6 (about a spring of stiffness 24, damping ratio 0.6). Because velocity is kept, every landing curves.
 - **Wordmark focus:** two layers of the wordmark, one heavily blurred and one nearly sharp, crossfaded by how many bullets have landed (the mean of each bullet's settledness, smoothstepped between 0.25 and 0.7).
@@ -217,7 +220,14 @@ Diagrams are outlines with wires. Bullets are the nodes (12px for steps, 7px for
 
 ## Page grammar
 
-Logseq's 2021 site, cut down: a hero; "your notes stay yours" (local files, the edit log); three features, each a short outline beside a real screenshot from `docs/screenshots` (light and dark through `<picture>`); where the project stands (the roadmap as an outline, with the commit count); footer. Only real screenshots of the real app, never drawn mockups or visualizations of features that don't exist.
+The hero stands alone and ends on a clean edge. Under it, the page is a wall of tiles, after [Rex](https://www.superlogical.com/rex):
+
+1. **Tiles:** 12 columns, 8px apart, 16px corners, `--sunk` by default. Every feature lives in one.
+2. **Big interface, quiet words.** The app is cropped close, runs off an edge, and never has a control or a word cut in half. The words are 23/31 Display 500, the first sentence in ink and the rest in ink-2.
+3. **Two loud tiles.** The log is ink by day and apricot by night. Queries are apricot by day and a lighter dusk by night.
+4. **Cause and effect.** An action in one place shows its result in another: an edit in the log, a link in the page's references, a finished task in the query's answer.
+5. **The app is redrawn, not faked.** Interactive pages use the app's own type, colors and sizes (`apps/web/src/theme.css`) and only do what the app does. Themes, whiteboards and PDFs are real captures (`tools/e2e/design/site/gallery.ts`).
+6. **The closing field** builds on the hero: the roadmap's bullets sit in their rows, sway beside them or swim loose, by how done the work is.
 
 ## Files
 

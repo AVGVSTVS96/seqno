@@ -31,7 +31,11 @@ const types = new Map([
 
 const server = createServer((request, response) => {
   const path = join(dist, new URL(request.url ?? "/", "http://x").pathname)
-  const file = existsSync(path) && statSync(path).isFile() ? path : join(dist, "index.html")
+
+  const file =
+    [path, join(path, "index.html")].find((at) => existsSync(at) && statSync(at).isFile()) ??
+    join(dist, "index.html")
+
   const size = statSync(file).size
   const range = /bytes=(\d+)-(\d*)/u.exec(request.headers.range ?? "")
 

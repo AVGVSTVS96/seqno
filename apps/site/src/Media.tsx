@@ -1,6 +1,3 @@
-import { inView } from "motion"
-import { reduced } from "./reveal.ts"
-
 const files = import.meta.glob<string>("./media/*", {
   eager: true,
   import: "default",
@@ -8,7 +5,7 @@ const files = import.meta.glob<string>("./media/*", {
 })
 
 const dark = "(prefers-color-scheme: dark)"
-export const narrow = "(max-width: 600px)"
+const narrow = "(max-width: 600px)"
 const themes = ["dark", "light"] as const
 const images = ["avif", "webp"] as const
 
@@ -28,16 +25,6 @@ const srcset = (name: string, theme: string, ext: string) =>
   variants(name, theme, ext)
     .map(({ url, width }) => `${url} ${width}w`)
     .join(", ")
-
-const file = (name: string) => {
-  const url = Object.entries(files).find(([path]) => path.endsWith(`/${name}`))?.[1]
-
-  if (url === undefined) {
-    throw new Error(`missing media ${name}`)
-  }
-
-  return url
-}
 
 interface PictureProps {
   readonly name: string
@@ -82,68 +69,34 @@ export function Picture({ name, alt, width, height, sizes, className, phone }: P
   )
 }
 
-function playInView(video: HTMLVideoElement | null) {
-  if (!video || reduced()) {
-    return
-  }
+const shotSet = (name: string, ext: string) =>
+  Object.entries(files)
+    .flatMap(([path, url]) => {
+      const width = new RegExp(`/${name}-(\\d+)\\.${ext}$`, "u").exec(path)?.[1]
 
-  const stop = inView(
-    video,
-    () => {
-      video.play().catch(() => {})
+      return width === undefined ? [] : [`${url} ${width}w`]
+    })
+    .join(", ")
 
-      return () => {
-        video.pause()
-      }
-    },
-    { amount: 0.6 },
-  )
-
-  video.addEventListener("ended", stop, { once: true })
-
-  return stop
-}
-
-export function Loop(props: PictureProps) {
+export function Shot({
+  name,
+  alt,
+  width,
+  height,
+  sizes,
+}: Omit<PictureProps, "className" | "phone">) {
   return (
-    <div className="loop">
-      <Picture {...props} />
-      <video
-        ref={playInView}
-        muted
-        playsInline
-        preload="none"
-        aria-hidden="true"
-        width={props.width}
-        height={props.height}
-        onPlaying={(event) => {
-          event.currentTarget.dataset.playing = ""
-        }}
-        onPause={(event) => {
-          delete event.currentTarget.dataset.playing
-        }}
-      >
-        {looks(props.name, props.phone).flatMap((look) =>
-          themes.flatMap((theme) => {
-            const media = query(look.media, theme === "dark" ? dark : undefined)
-
-            return [
-              <source
-                key={`${look.name}-${theme}-webm`}
-                media={media}
-                src={file(`${look.name}-${theme}.webm`)}
-                type='video/webm; codecs="av01.0.08M.08"'
-              />,
-              <source
-                key={`${look.name}-${theme}-mp4`}
-                media={media}
-                src={file(`${look.name}-${theme}.mp4`)}
-                type="video/mp4"
-              />,
-            ]
-          }),
-        )}
-      </video>
-    </div>
+    <picture>
+      <source type="image/avif" srcSet={shotSet(name, "avif")} sizes={sizes} />
+      <img
+        srcSet={shotSet(name, "webp")}
+        sizes={sizes}
+        alt={alt}
+        width={width}
+        height={height}
+        loading="lazy"
+        decoding="async"
+      />
+    </picture>
   )
 }
