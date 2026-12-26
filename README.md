@@ -54,7 +54,7 @@ More in [architecture](docs/architecture.md), [decisions](docs/decisions.md) and
 
 ## Status
 
-The web app runs in Chrome and Edge. An [Electron development build](apps/desktop/README.md) runs the same app on desktop. iOS and real-device iCloud sync are still in progress. Use a copy of your Logseq graph while we test imports and sync.
+The web app runs in Chrome and Edge. [Desktop test builds](apps/desktop/README.md) are available for macOS, Windows and Linux. Use a copy of your Logseq graph while we test imports and sync. Two-device iCloud Drive sync and iOS are still in progress.
 
 ## Try it
 
@@ -67,7 +67,9 @@ pnpm install
 pnpm --filter @seqno/web dev
 ```
 
-For desktop, run `pnpm --filter @seqno/desktop dev` after installing dependencies. The first launch downloads Electron.
+For desktop, run `pnpm --filter @seqno/desktop dev` after installing dependencies. The first launch downloads Electron. Open a graph with **File › Open Graph Folder…** or drop its folder into the window.
+
+**Settings › Version control › Devices and history** shows skipped files, missing history and the devices using a folder. See the [recovery instructions](docs/roadmap.md#recovering-a-folder) before choosing between separate imports.
 
 ## Credits
 

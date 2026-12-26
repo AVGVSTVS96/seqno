@@ -33,5 +33,5 @@ Longer runs: `pnpm --filter @seqno/sync-sim sim --suite ci --graph real` (or `--
 - The fresh-device check hands every cloud file to one merge in listing order. That is stricter than the app, whose vault merges the newest snapshot first, and it is how the sim found Loro leaving an update unapplied when the snapshot it builds on came later.
 - A 10k-op seed on the real graph takes about 5 CPU minutes and up to 0.9 GB. The 10k runs used `--heap-mb 2048` for headroom (the default heap is 1 GB).
 - Result on the real graph: 20 seeds of 10k ops (seeds 1 to 20) all converged with no violations, at most 940 MB per seed. The 1,000-run 10k suite was stopped there on purpose: large-graph open and scroll speed matter more.
-- Restarts are clean (the device saves first); a crash that loses unsaved ops isn't simulated.
+- Some real-graph sessions flush every edit and restart without a final save. The rest flush on close. The simulator does not interrupt a write in progress. The browser recovery test in [mirror.e2e.ts](../e2e/flows/mirror.e2e.ts) covers that case.
 - Mutants run against the stand-in vault only; the real vault has no bug switches.

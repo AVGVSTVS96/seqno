@@ -714,7 +714,7 @@ One device writes a folder's files. Each device's `seen/<device>.json` holds a c
 
 **Numbers.** In 300 random edit pairs made on both sides of a page at once, the merge kept both sides' text and every untouched block's id. A Logseq desktop save written in two halves 300 ms apart is merged once, keeping Logseq's bytes on disk. Turning the mirror on rewrites none of ten fixture graphs' files. With the import guard off, the late-joining device test doubles every block; with it on, each device has each block once, and after giving way both devices hold one history. The sync simulator still passes 50 of 50 runs and catches every planted bug.
 
-**Cost.** Two copies that each have two or more devices stay split: they trade edits through the files, as Logseq desktop would, but their histories don't combine. A merge-back waits for 2 s of quiet, so a file Logseq rewrites more often than that waits. Without Chrome's `FileSystemObserver`, an edit made outside seqno is seen when the window gets focus or the graph opens. What seqno last wrote to each file is kept per device in IndexedDB (`seqno-mirror`), so clearing site data makes the next open compare every file once.
+**Cost.** Choosing a history preserves the other copy as a recovery snapshot. Someone must reconcile any differences by hand. A merge-back waits for 2 s of quiet, so a file Logseq rewrites more often than that waits. Without Chrome's `FileSystemObserver`, an edit made outside seqno is seen when the window gets focus or the graph opens. What seqno last wrote to each file is kept per device in IndexedDB (`seqno-mirror`), so clearing site data makes the next open compare every file once.
 
 ## Smaller decisions
 

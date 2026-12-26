@@ -3,7 +3,7 @@
 Where seqno stands, what comes next, and what is still missing. How it works is in [architecture.md](architecture.md); why it is built this way is in [decisions.md](decisions.md).
 
 ```
-Web + Electron development build ──▶ hardening ──▶ iOS + iCloud Drive
+Web + desktop test builds ──▶ daily use ──▶ iOS + iCloud Drive
 ```
 
 ## Web
@@ -24,19 +24,22 @@ The web app runs in Chrome and Edge on a Loro edit log and a SQLite index. Brows
 
 Not done yet: sync between two real devices through iCloud Drive. The sync engine has passed the simulator and folder tests, but not a run on two computers.
 
+## Recovering a folder
+
+Start with a copy of the graph. Open **Settings › Version control › Devices and history** in the graph that needs attention.
+
+- **A file was skipped.** Download missing files and choose **Check again**. For a duplicate page or a supported text file, **Import a copy** creates a separate page with fresh block IDs. The original file stays on disk. Convert unsupported formats separately.
+- **The folder contains separate imports.** When both histories have followers, the Markdown mirror pauses. Inspect the copies, then choose **Use the history open here** on the device with the history you want to keep. Other devices follow that choice as it reaches them. Their edits stay separate. Before switching, each writes and verifies a backup under `snapshots/recovery/<device>/`. To open a previous copy, put its recovery file directly in `snapshots/` in a new empty folder and open that folder. Copy over any notes you still need.
+- **A save was interrupted.** Reopen the same folder in the same browser profile. seqno retries staged writes. Keep the profile and its site data until the graph is saved. If history files are missing or disagree with the recovery copy, keep both versions and restore the listed files from a known good copy.
+- **A device is no longer used.** Choose **Remove device** so cleanup can stop waiting for it. **Restore device** adds it back. A removed device also rejoins when it opens the folder again.
+- **The folder only lives on this machine.** Choose **Keep this folder local** to let a single device remove old updates after verifying its own snapshot. Use this only outside sync services. Choose **Use with sync** before moving the folder into one. Discovering another device disables local cleanup.
+
 ## Hardening in progress
 
-The next milestone is safe everyday use with large graphs.
-
-1. Open lazily: load from the newest snapshot, show the visible page first, and keep the index on disk so it catches up instead of rebuilding. (Done: an open imports the newest snapshot without decoding it first, restores without events, and loads the saved index and catches it up in the background. Opening still decodes the one block tree to list the pages; the tree-per-page layout below removes that.)
-   - **A tree per page.** Decided: one Loro doc with a tree per page (`graphV2Layer`, see [decisions.md](decisions.md)); a doc per page is dropped. Graphs kept in the browser use it: a new one starts on it with today's journal keyed by its day, and an existing one converts when it opens, checked page by page against its old files before they go. In Node it opens ten years of journals in 0.16 s instead of 1.0 s on one tree, 30 years in 0.42 instead of 2.8 s and 60 years in 0.87 instead of 5.6 s, with 0.37, 0.71 and 1.2 GB of memory instead of 0.47, 1.0 and 1.8 GB (a first open in a fresh process); ten years written at 2× and 4× the blocks a day (280k and 540k blocks) open in 0.09 to 0.17 and 0.22 to 0.42 s on a CI runner, with 0.52 and 0.83 GB; the spike had estimated 0.35 against 5.5 s at 30 years. It converts a one-tree graph in 37 s at ten years, and runs bulk commands on a 20k-block page as fast as the one-tree layout. In Chrome on a CI runner, years kept in the browser show the first journal in 0.6 to 0.7 s at ten years, 1.1 to 1.5 s at 30 and 1.6 to 2.5 s at 60 (see Scale below); CI also runs its sync simulator suite. Still to do:
-     - **Picked folders.** They stay on one tree, and this build refuses one a later build converted. Converting a synced folder waits on Bassim: every device that opens it has to run a build that reads the new layout first, and exactly one device converts it (the converter writes the same bytes on every device, but two conversions of two different sets of files would double the blocks). Converting ten years takes 37 s in Node and holds both layouts in memory while it checks them.
-     - **Moves between pages meeting other devices' changes.** Decided: a move between pages is a pointer, which keeps what other devices type into the block, and a delete removes only what the deleting device saw, so a block another device moved, wrote in or added meanwhile is kept (see "A delete removes only what the deleting device saw" in [decisions.md](decisions.md)).
-2. Close the data-safety gaps below. Done so far: each open writes with a new peer id, two pages with one name merge into one, two devices importing the same folder write the same ops, merging a block with Backspace keeps its properties and its references, undoing a delete brings back the same blocks with what other devices typed into them, a delete keeps what other devices moved, wrote or added meanwhile, saving follows each edit and shows when it fails, reopening a graph shows files still missing from the import, and each tab undoes only its own edits.
-3. Keep the edit log small on a single device, and show save state in the UI. (Done for graphs kept in the browser, and the header shows save state; a lone device on a synced folder still can't delete, see below.)
-4. Turn on the markdown mirror so Logseq sees edits made in seqno. (Done: one device writes each folder's files once a second and merges Logseq's edits back, a device that imported on its own can't double blocks and gives way to the folder's copy, and the saved dot waits for every keystroke the tab sent. Not checked against a real Logseq desktop install, which this build machine doesn't have.)
-5. Run the sync simulator on the real graph with every command and device restarts. (Done: 50 runs of 600 ops and 20 runs of 10k ops all converged.)
-6. Check in a 50k-block benchmark that fails when open or typing goes over budget, and test sync on two real Macs. (The benchmark is in: `tools/bench` runs in CI, in Node for open and typing and in Chrome for ten years of journals and a 20k-block page, opened and scrolled. The `scale` workflow runs it by hand at any number of years; at 30 and 60 years, and at ten years with 2× and 4× the blocks a day, both layouts still scroll the journals and the long page at a 16.7 to 16.8 ms frame p95 with no frame over 50 ms, and rows usually show 30 to 150 ms after a jump; a jump during the first index fill can wait up to 0.4 s for the day's blocks (2.1 s once). The two-Mac test needs two Macs signed into iCloud.)
+- **History and saves.** The header tracks unsaved edits and failed writes. The editor waits for its own tab's changes before splitting a block, including when typing and deleting return the text to its original value. A concurrent move, edit or insertion can survive a delete or an undo on another device.
+- **Scale.** A graph kept in the browser has one Loro tree per page. The app opens the visible page first, loads the saved SQLite index and updates changed pages in the background. Fresh imports read files concurrently in a stable order, seed the graph without building a second list of changes and batch new blocks into SQLite.
+- **Compatibility.** Picked folders still use one tree. Conversion needs one designated writer and compatible readers on every device. The Markdown mirror writes from one device and merges external edits. A real two-Mac test with iCloud Drive and Logseq desktop is still outstanding.
+- **Validation.** CI runs the 50k-block Node benchmark and a Chrome graph with ten years of journals and a 20k-block page. The [scale workflow](../.github/workflows/scale.yml) exercises larger graphs. The [sync simulator](../tools/sync-sim/README.md) checks convergence, missing operations and a clean join from the cloud after device restarts.
 
 ## iOS and iCloud Drive
 
@@ -46,42 +49,37 @@ An Expo app with loro-react-native (loro-ffi 1.16.2 at opt-level 3), a Swift vau
 - **Then:** a real iPhone run (the simulator sits at 57.6 ms for a warm merge against a 50 ms target, and 149.4 MB against 150 MB), plus a second device for real conflicts, latency and download status.
 - **Untested fallback** without the program: pick an iCloud Drive folder once in the document picker, and reinstall the app every 7 days.
 
-## Desktop: Electron
+## Desktop
 
-The [Electron development build](../apps/desktop/README.md) runs the bundled web app and uses its folder picker and core worker. Run `pnpm --filter @seqno/desktop dev` to try it. The desktop smoke test edits the demo graph, reloads and checks that the edit survived. Installers, updates and a two-Mac iCloud Drive test are still ahead.
+The [desktop builds](../apps/desktop/README.md) include macOS, Windows and Linux installers, a native folder picker, drag-and-drop and page file actions. Manual builds are unsigned. A release tag runs signing and packaging and prepares a draft. The remaining release checks are signing, notarization, installation and a published update on each supported platform.
 
 ## Known gaps
 
 ### Data safety
 
-- **Two copies with two or more devices each stay split.** Sync refuses a second import, so nothing doubles, and a copy with a single device gives way to the folder's. When both copies have more than one device, neither gives way: they trade edits through the page files but keep separate histories.
-- **Import leaves files out.** Duplicate page names, unavailable files and unsupported formats can leave pages out. Each tab shows the files the import skipped when it opens the graph. The list stays in this browser and drops paths once the mirror picks them up or the files disappear. The mirror can pick up a page after iCloud downloads it, but duplicate names still need fixing by hand.
-- **The editor matches its own edits by text.** It recognizes its edits coming back by comparing text, so a change elsewhere that happens to produce text it typed a moment ago could be taken for its own (found by reading the code, not reproduced). A rejected edit now shows a notice and puts the graph's text back in the editor, so a mismatch that leads to a rejection heals itself.
-- **No device list.** The app counts only itself as a member, and there is no "remove this device" setting.
+- A crash can lose keystrokes that have not yet reached local recovery storage. Staged folder writes depend on the original browser or desktop profile. The header tracks save state.
+- Separate imports cannot be merged automatically. Restoring a recovery snapshot brings back the graph. Attachments and other files need their own backup.
+- A lone writer in a synced folder retains its updates until another device confirms the covering snapshot. It stops creating additional snapshots while waiting. Removing offline devices cannot substitute for that independent check.
 
 ### Scale
 
-Ten years at 2× and 4× the blocks a day (`SEQNO_BENCH_DENSITY`, a heavy writer instead of a longer one: 280k and 540k blocks on the same 6,654 pages) cost what the same number of blocks costs in more years. Ten years at 4× lands next to 30 years at 1× (410k blocks on 19,959 pages) on every measure below, so the slow parts follow the blocks, not the pages or days. What a journal day puts on screen used to follow the blocks a day too; days now window their rows like a page (see [decisions.md](decisions.md)), so ten years at 4× keep 3.1k to 5.9k DOM nodes after scrolling the journals, against 8.9k to 15.2k before (same-day runs, counted after a garbage collection), and rows show after a jump in a median 99 ms (115 ms before).
+The figures below come from different machines. The local runs used one Chrome build with a fixed 20k-block page. Historical CI measurements for larger graphs predate the batched index writes.
 
-- **Opening a picked folder grows with the graph.** On a CI runner a picked folder shows the first journal 1.2 to 1.8 s after opening ten years of journals (150k blocks, a 59 MB snapshot), 3.0 to 4.0 s after 30 years (410k blocks, 162 MB) and 6.9 to 7.4 s after 60 (800k blocks, 318 MB), against 0.6 to 0.7, 1.1 to 1.5 and 1.6 to 2.5 s for the same years kept in the browser on a tree per page. Ten years at 2× and 4× the blocks a day take 1.6 to 2.3 and 2.8 to 4.0 s in a picked folder, and 0.9 to 1.4 and 1.1 to 1.7 s kept in the browser. What's left on one tree is importing the snapshot and decoding the whole block tree the first time anything reads it, because every page and block lives in one tree, and reading every page root for the page list. Folders wait for their conversion (Hardening, step 1).
-- **The first index fill grows with the blocks**: 25 to 35 s at ten years, 73 to 83 s at 30 and 113 s at 60 on a CI runner, and 64 to 68 s and 71 to 115 s at ten years with 2× and 4× the blocks a day. Search and backlinks are partial until it ends, and later opens load the saved index and catch up instead. These measurements predate the reuse of page and parent row IDs within an indexing batch. Most of the original time went to SQLite calls made a block at a time (17 of 28 s at ten years, in Node with the browser's SQLite build) and reading every page, which the graph's background walk of every page also does (another 3 s). Rows show 47 to 132 ms after a jump during the fill, at every size.
-- **Opening a 30k-block page takes about 2.8 s**: the core reads every block of the page, and the tab lays all of them out once. Scrolling it afterwards stays at 16.7 ms frames.
-- **A reload during an index save waits for it.** The closing session finishes writing the whole index before the reloaded tab reopens the graph, so the first journal shows 0.8 to 1.0 s after the reload at ten years (a 72 MB index), 2.0 to 2.8 s at 30 (197 MB) and 3.8 s at 60 (386 MB); the index has the long page's last block 1.0 to 1.4, 2.8 to 3.0 and 5.2 s after it. At ten years with 2× and 4× the blocks a day (132 and 255 MB) it's 1.7 to 1.8 and 2.1 to 2.9 s, then 2.5 to 2.7 and 3.2 to 4.3 s. Both go over their 2 s and 3 s budgets from 30 years, and at 4×.
-- **Memory grows with the blocks.** Chrome holds 1.3 to 1.5 GB once ten years kept in the browser have filled their index, 2.5 GB at 30 years and 4.5 GB at 60, and 1.9 and 3.0 to 3.2 GB at ten years with 2× and 4× the blocks a day. In the worker, Loro's and SQLite's wasm memory reaches 2.0 GB after the 60-year fill and 2.8 GB while it saves the index (in Node, same code). Wasm memory never shrinks, and a closed graph's Loro memory is given back only after a garbage collection, so a graph opened right after another big one starts on top of it: the open benchmark, which reopens 60 years and then opens a second copy, ends with Chrome at 8.9 GB. Loro's wasm can't pass 4 GB.
-- **Large imports.** A picked folder now seeds its edit log and reads the resulting pages through the restore path, avoiding a graph-wide change diff. The full import still holds the parsed graph in memory. The 50k-block benchmark tracks import and seed time.
-- **Update files pile up on a lone device in a synced folder.** Each edit is saved as soon as the last write finishes, so typing can write a file per keystroke. Graphs kept in the browser compact at 100 files and delete what the snapshot covers. In a picked folder, deleting needs another device to confirm the snapshot reached the server, so a device that is alone there never deletes its update files or its hourly snapshots, and every open reads all of them.
-- **A page re-reads in full** on every change to it. Fine for normal pages, likely slow for one with tens of thousands of blocks (not measured).
+- **Opening a graph kept in the browser.** In one local run, the first journal appeared in 0.72 s for 150,000 blocks and 1.25 s for 410,000. The index found the long page's last block after 14.0 s and 50.4 s respectively. At 410,000 blocks a reload showed the journal in 1.37 s and found that block in 2.06 s.
+- **Opening a picked folder.** The one-tree layout decodes the block tree to list pages. On earlier CI runners the first journal took 1.2 to 1.8 s at ten years. The first import still holds the parsed graph in memory.
+- **Large pages.** Each edit re-reads the page. On an earlier CI run a 30k-block page took about 2.8 s to open.
+- **Memory.** A restored SQLite index can be saved with one fewer full-size copy. Chrome still held about 2.2 GB after indexing the 410,000-block graph and about 4.8 GB after opening and resuming another copy. Loro and SQLite retain WebAssembly memory after a peak. Reopening still waits for the closing session to write the saved index.
 
 ### UI
 
 - **Missing features:** flashcards, the query builder menu, and Settings beyond General, Keymap and Version control.
 - **Plugins:** a plugin's display in one tab doesn't follow `DB.onChanged` for edits typed in another tab, Git plugins have no remotes to push or pull (decisions.md, "Git runs on the mirror's files, in the browser"), and the API parts listed in `features/plugins/README.md` answer "not supported yet". Themes that rely on Logseq's nested block markup (`.block-children` threading) don't find it in seqno's flat outline, and the other Logseq names the popular themes select that seqno doesn't render yet are listed, each with its reason, in `packages/dom/src/gaps.ts`.
-- The command palette lacks Logseq's commands for what seqno doesn't have yet (flashcards, the developer commands, installing a plugin from a file, and the desktop app's window, file and find commands); Save is left out because every edit saves. The page menu lacks Logseq desktop's file items (open in directory, default app, backups).
+- The command palette lacks Logseq's commands for what seqno doesn't have yet (flashcards, the developer commands, installing a plugin from a file, and the desktop app's window, file and find commands); Save is left out because every edit saves. Desktop has page file actions, but still lacks Logseq's backups menu.
 - Favorites live in app storage, not `config.edn`, so Logseq doesn't see them and a Logseq graph's favorites aren't imported.
 - No exit animation for the palette and editor popups.
 
 ### Tests and tooling
 
-- The sync simulator's mutants switch bugs on only in the stand-in vault, and its restarts are clean: a crash that loses unsaved edits isn't simulated.
+- The simulator injects faults into the stand-in vault. Abrupt restarts cover edits that were already written. Browser tests cover recovery of an interrupted folder write.
 - Chrome reports uncaught exceptions from the core worker to the browser tests. It can miss unhandled promise rejections inside that worker.
 - `fixtures/` sits outside lint and formatting. It is in the repo map as a tool, so only other tools (like `tools/bench`) can use the 50k-block generator.
