@@ -1,9 +1,15 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, FileSystem, Layer, Path } from "effect"
+import { Effect, FileSystem, Latch, Layer, Path } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { NodeFileSystem, NodePath } from "@effect/platform-node"
 import type { PageTree } from "@seqno/rpc"
-import { LogseqSyntaxLive, importGraph, layerFileSystem, renderMirror } from "@seqno/interop"
+import {
+  GraphFolder,
+  LogseqSyntaxLive,
+  importGraph,
+  layerFileSystem,
+  renderMirror,
+} from "@seqno/interop"
 
 const counter = { value: 0 }
 
@@ -86,6 +92,43 @@ const imported = withGraph(graphFiles, importGraph).pipe(
 )
 
 describe("import", () => {
+  it.effect("keeps import ids and the first copy of a page when files finish out of order", () =>
+    Effect.gen(function* () {
+      const last = yield* Latch.make(false)
+
+      const folder = GraphFolder.of({
+        list: Effect.succeed(["pages/Alpha.md", "pages/Beta.md", "pages/beta.md"]),
+        read: (path) => Effect.as(path === "pages/beta.md" ? last.open : last.await, `- ${path}`),
+        write: () => Effect.void,
+        remove: () => Effect.void,
+      })
+
+      const graph = yield* importGraph.pipe(
+        Effect.provideService(GraphFolder, folder),
+        Effect.provide(LogseqSyntaxLive),
+      )
+
+      assert.deepStrictEqual(
+        graph.pages.map(({ page, blocks }) => [page.id, blocks[0]?.id, blocks[0]?.text]),
+        [
+          [
+            "00000000-0000-7688-8557-2be910be3f3c",
+            "00000000-0000-7ae2-8423-7dbc6555b11a",
+            "pages/Alpha.md",
+          ],
+          [
+            "00000000-0000-722b-a5f6-77bf1ab1e052",
+            "00000000-0000-770c-8fcd-42b736ef4d2c",
+            "pages/Beta.md",
+          ],
+        ],
+      )
+      assert.deepStrictEqual(graph.issues, [
+        { _tag: "DuplicatePage", path: "pages/beta.md", name: "beta" },
+      ])
+    }),
+  )
+
   it.effect("turns a Logseq folder into pages and ordered blocks", () =>
     Effect.gen(function* () {
       const graph = yield* imported

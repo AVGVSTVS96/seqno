@@ -27,27 +27,18 @@ const xoshiro128 = (seed: Uint8Array) => {
   }
 }
 
-const hex = (bytes: Uint8Array) =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
-
 export const seededIds = (seed: Uint8Array): ImportIds => {
   const random = xoshiro128(seed)
 
   const uuid = () => {
-    const bytes = new Uint8Array(16)
-    const view = new DataView(bytes.buffer)
+    const version = (random() & 0x0f_ff) | 0x70_00
+    const middle = random()
+    const variant = ((middle >>> 16) & 0x3f_ff) | 0x80_00
 
-    for (let at = 4; at < 16; at += 4) {
-      view.setUint32(at, random())
-    }
+    const tail =
+      (middle & 0xff_ff).toString(16).padStart(4, "0") + random().toString(16).padStart(8, "0")
 
-    bytes[4] = 0
-    bytes[5] = 0
-    bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x70
-    bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80
-    const text = hex(bytes)
-
-    return `${text.slice(0, 8)}-${text.slice(8, 12)}-${text.slice(12, 16)}-${text.slice(16, 20)}-${text.slice(20)}`
+    return `00000000-0000-${version.toString(16)}-${variant.toString(16)}-${tail}`
   }
 
   return { block: () => BlockId.make(uuid()), page: () => PageId.make(uuid()) }

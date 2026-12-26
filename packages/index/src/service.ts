@@ -16,6 +16,7 @@ import { defaultPropertyConfig } from "@seqno/syntax"
 import type { PropertyConfig } from "@seqno/syntax"
 import { titleIn } from "./facets.ts"
 import { indexer } from "./indexer.ts"
+import { insertNewBlocks } from "./insert.ts"
 import { REBUILT } from "./keys.ts"
 import { liveQueries } from "./queries.ts"
 import type { BlockEdit } from "./queries.ts"
@@ -417,6 +418,28 @@ const applyAll = (
   return changes
 }
 
+const refreshPage = (
+  db: Statements,
+  pageId: PageId,
+  events: readonly GraphEvent[],
+  properties: PropertyConfig,
+) => {
+  const first = events[0]
+
+  if (events.length > 2 && first?._tag === "PageUpserted" && first.page.id === pageId) {
+    applyAll(db, [first], properties)
+    const blocks = events.slice(1)
+
+    if (!insertNewBlocks(db, pageId, blocks, properties)) {
+      applyAll(db, refreshed(db, pageId, blocks), properties)
+    }
+
+    return
+  }
+
+  applyAll(db, refreshed(db, pageId, events), properties)
+}
+
 const writeNames = (db: Statements, pages: readonly Page[], properties: PropertyConfig) =>
   void applyAll(
     db,
@@ -555,7 +578,7 @@ const make = Effect.gen(function* () {
         Effect.andThen(
           writer.withPermits(1)(
             sqlite.transaction((db) => {
-              applyAll(db, refreshed(db, pageId, events), properties)
+              refreshPage(db, pageId, events, properties)
               db.run("DELETE FROM unwritten WHERE page = ?", [pageId])
             }),
           ),

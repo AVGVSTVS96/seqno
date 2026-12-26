@@ -33,6 +33,17 @@ const edn = /\.edn$/iu
 const within = (path: string, directory: string) =>
   directory === "" || path === directory || path.startsWith(`${directory}/`)
 
+export const containsPageFiles = (path: string, config: LogseqConfig): boolean => {
+  const nfc = path.normalize("NFC")
+
+  return (
+    !config.hidden.some((directory) => within(nfc, directory)) &&
+    [config.journalsDirectory, config.pagesDirectory, config.whiteboardsDirectory].some(
+      (directory) => within(nfc, directory) || within(directory, nfc),
+    )
+  )
+}
+
 export const classify = (path: string, config: LogseqConfig): Option.Option<Classified> => {
   const nfc = path.normalize("NFC")
   const slash = nfc.lastIndexOf("/")

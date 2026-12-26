@@ -241,7 +241,7 @@ export const openMirror = (deps: MirrorDeps) =>
       forgetting: false,
     }
 
-    const folder = storageFolder(storage)
+    const folder = storageFolder(storage, config)
 
     const parse = (path: string, text: string): Result.Result<FileTree, string> =>
       Option.match(classify(path, config), {

@@ -46,6 +46,44 @@ describe("load", () => {
     ),
   )
 
+  it.effect("an import can defer indexing without changing the history or hiding blocks", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const eager = yield* openGraph("1")
+        const later = yield* openGraph("2")
+        const one = yield* eager.seed([imported, second])
+        const two = yield* later.seed([imported, second], "deferred")
+        assert.deepStrictEqual(two.events, [])
+        assert.deepStrictEqual(two.update, one.update)
+        assert.deepStrictEqual(yield* later.block(child), imported.blocks[1])
+        assert.deepStrictEqual(yield* later.pageEvents(pageId), yield* eager.pageEvents(pageId))
+        assert.deepStrictEqual(yield* later.pageEvents(ideas), yield* eager.pageEvents(ideas))
+
+        const more = yield* later.seed(
+          [
+            {
+              ...second,
+              page: {
+                ...second.page,
+                title: "More",
+                name: "more",
+                id: PageId.make("01920000-0000-7000-8000-000000000003"),
+              },
+              blocks: [],
+            },
+          ],
+          "deferred",
+        )
+
+        assert.deepStrictEqual(more.update, Option.none())
+        assert.deepStrictEqual(
+          more.events.map((event) => event._tag),
+          ["PageUpserted"],
+        )
+      }),
+    ),
+  )
+
   it.effect(
     "a fresh import reports all its blocks and a later import reports only what it adds",
     () =>

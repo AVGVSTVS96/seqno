@@ -1,11 +1,10 @@
-import { Clock, Effect, Latch, Layer, Option, PubSub, Semaphore, Stream } from "effect"
+import { Clock, Effect, Layer, Option, PubSub, Semaphore, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { LoroDoc } from "loro-crdt"
 import { importMessage } from "@seqno/domain"
 import type { Block, BlockId, Command, GraphEvent, PageId } from "@seqno/domain"
 import { BlockNotFound, CommandRejected, PageNotFound } from "@seqno/rpc"
 import type { PageTree } from "@seqno/rpc"
-import { inBackground } from "../background.ts"
 import type { Unresolved } from "../commands.ts"
 import {
   Graph,
@@ -24,6 +23,7 @@ import {
   typedInOneBlock,
 } from "../graph.ts"
 import type { GraphSource, LocalUpdate } from "../graph.ts"
+import { loadUnread } from "../background.ts"
 import { openFlush } from "../flush.ts"
 import { histories } from "../history.ts"
 import type { Place, Recorder } from "../history.ts"
@@ -113,9 +113,12 @@ const make = (source: GraphSource) =>
       }),
     )
 
+    const unread = new Set<PageId>()
+
     const rememberPages = () => {
       for (const [id, page] of trees.listing().live) {
         known.pages.set(id, page)
+        unread.add(id)
       }
     }
 
@@ -124,7 +127,6 @@ const make = (source: GraphSource) =>
     const pubsub = yield* PubSub.unbounded<GraphEvent>()
     const lock = yield* Semaphore.make(1)
     const persistence = yield* openFlush(doc, source.peer, lock)
-    const filled = yield* Latch.make(false)
     const serial = lock.withPermits(1)
     const loaded = new Set<PageId>()
 
@@ -152,6 +154,7 @@ const make = (source: GraphSource) =>
       const reads = readView(trees, id)
       remember(known, id, reads)
       loaded.add(id)
+      unread.delete(id)
 
       return reads
     }
@@ -180,20 +183,7 @@ const make = (source: GraphSource) =>
       readPage(page)
     }
 
-    const scope = yield* Effect.scope
-
-    const fill = Effect.suspend(() =>
-      Effect.forEach(
-        [...trees.listing().live.keys()],
-        (id) =>
-          Effect.sync(() => {
-            register(id)
-          }).pipe(Effect.andThen(Effect.yieldNow)),
-        { discard: true },
-      ),
-    ).pipe(Effect.andThen(filled.open), inBackground, Effect.forkIn(scope))
-
-    yield* fill
+    const fill = yield* loadUnread(unread, register)
 
     const livePages = () =>
       [...trees.listing().live.values()].toSorted((a, b) =>
@@ -246,9 +236,7 @@ const make = (source: GraphSource) =>
         }),
       ).pipe(
         Effect.catchTag("BlockNotFound", (missing) =>
-          known.homes.has(id)
-            ? Effect.fail(missing)
-            : Effect.andThen(filled.await, serial(findBlock(id))),
+          known.homes.has(id) ? Effect.fail(missing) : Effect.andThen(fill, serial(findBlock(id))),
         ),
       )
 
@@ -308,7 +296,7 @@ const make = (source: GraphSource) =>
       serial(
         transact(client, [command], typedBlock(command)).pipe(
           Effect.catchTag("Unresolved", () =>
-            Effect.andThen(filled.await, transact(client, [command], typedBlock(command))),
+            Effect.andThen(fill, transact(client, [command], typedBlock(command))),
           ),
           committed,
         ),
@@ -326,9 +314,7 @@ const make = (source: GraphSource) =>
       }
 
       return serial(
-        Effect.andThen(filled.await, transact(client, commands, typedInOneBlock(commands))).pipe(
-          committed,
-        ),
+        Effect.andThen(fill, transact(client, commands, typedInOneBlock(commands))).pipe(committed),
       )
     }
 
@@ -361,6 +347,22 @@ const make = (source: GraphSource) =>
     const merge = (updates: readonly Uint8Array[]) =>
       serial(Effect.andThen(importing(updates), drain))
 
+    const registerRestored = () => {
+      trees.relist()
+      repairUnseen(trees, () => {
+        doc.commit({ origin: REPAIRED })
+      })
+      const names = repairNames(trees, trees.listing().live.keys())
+      const cycles = repairCycles(trees, movedHomes(trees))
+
+      if (names || cycles) {
+        doc.commit({ origin: REPAIRED })
+      }
+
+      pending = emptyPending()
+      rememberPages()
+    }
+
     const restore = (updates: readonly Uint8Array[]) =>
       serial(
         Effect.suspend(() => {
@@ -379,25 +381,11 @@ const make = (source: GraphSource) =>
             Effect.andThen((reached) =>
               Effect.sync(() => {
                 persistence.restored()
-                trees.relist()
-                repairUnseen(trees, () => {
-                  doc.commit({ origin: REPAIRED })
-                })
-                const names = repairNames(trees, trees.listing().live.keys())
-                const cycles = repairCycles(trees, movedHomes(trees))
-
-                if (names || cycles) {
-                  doc.commit({ origin: REPAIRED })
-                }
-
-                pending = emptyPending()
-                rememberPages()
+                registerRestored()
 
                 return reached
               }),
             ),
-            Effect.tap(filled.close),
-            Effect.tap(fill),
           )
         }),
       )
@@ -423,7 +411,10 @@ const make = (source: GraphSource) =>
     ).pipe(Stream.mapEffect(eventsOf))
 
     const place = (pagesIn: readonly PageTree[], at: number, message?: string) => {
-      listen()
+      if (message === undefined) {
+        listen()
+      }
+
       pagesIn.forEach((tree, index) => {
         writePage(trees, tree.page.id, {
           page: tree.page,
@@ -449,7 +440,7 @@ const make = (source: GraphSource) =>
         ),
       )
 
-    const seed = (seeded: readonly PageTree[]) =>
+    const seed = (seeded: readonly PageTree[], report: "events" | "deferred" = "events") =>
       Effect.gen(function* () {
         const digest = yield* Effect.promise(
           async () =>
@@ -483,9 +474,20 @@ const make = (source: GraphSource) =>
               }
             })
 
+            listen()
+            registerRestored()
+            const updateWritten = Option.liftPredicate(update, (written) => written.end > 0)
+
+            if (report === "deferred") {
+              return { events: [], update: updateWritten }
+            }
+
+            const events = livePages().flatMap(({ id }) => pageEvents(id))
+            yield* PubSub.publishAll(pubsub, events)
+
             return {
-              events: yield* settled,
-              update: Option.liftPredicate(update, (written) => written.end > 0),
+              events,
+              update: updateWritten,
             }
           }),
         )
@@ -505,7 +507,7 @@ const make = (source: GraphSource) =>
       mergeTarget: (id) =>
         serial(
           Effect.andThen(
-            filled.await,
+            fill,
             Effect.suspend(() => mergeTargetOf(lookup, id)),
           ).pipe(Effect.orElseSucceed(() => Option.none())),
         ),
@@ -534,7 +536,7 @@ const make = (source: GraphSource) =>
       roots: serial(Effect.sync(() => rootsOf(doc))),
       rootsIn: (bytes) =>
         rootsInBlob(bytes, (scratch) => [...treesOf(scratch).listing().live.values()]),
-      loaded: filled.await,
+      loaded: fill,
     })
   })
 

@@ -1,15 +1,4 @@
-import {
-  Clock,
-  Context,
-  Effect,
-  Latch,
-  Layer,
-  Option,
-  PubSub,
-  Schema,
-  Semaphore,
-  Stream,
-} from "effect"
+import { Clock, Context, Effect, Layer, Option, PubSub, Schema, Semaphore, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { LoroDoc } from "loro-crdt"
 import type { LoroTreeNode } from "loro-crdt"
@@ -17,12 +6,12 @@ import { importMessage } from "@seqno/domain"
 import type { Block, BlockId, Command, GraphEvent, Page, PageId, Root } from "@seqno/domain"
 import { BlockNotFound, CommandRejected, PageNotFound } from "@seqno/rpc"
 import type { PageTree } from "@seqno/rpc"
-import { inBackground } from "./background.ts"
 import { changedSince, loroVersion } from "./changes.ts"
 import type { Changed } from "./changes.ts"
 import { applyCommand, mergeTargetOf, trashOf } from "./commands.ts"
 import type { Unresolved } from "./commands.ts"
 import { collectChanges, emptyPending, translate } from "./events.ts"
+import { loadUnread } from "./background.ts"
 import { openFlush } from "./flush.ts"
 import { histories } from "./history.ts"
 import type { Place } from "./history.ts"
@@ -124,7 +113,10 @@ export class Graph extends Context.Service<
     readonly pageEvents: (id: PageId) => Effect.Effect<readonly GraphEvent[]>
     readonly mergeTarget: (id: BlockId) => Effect.Effect<Option.Option<BlockId>>
     readonly load: (pages: readonly PageTree[]) => Effect.Effect<readonly GraphEvent[]>
-    readonly seed: (pages: readonly PageTree[]) => Effect.Effect<Seeded>
+    readonly seed: (
+      pages: readonly PageTree[],
+      report?: "events" | "deferred",
+    ) => Effect.Effect<Seeded>
     readonly events: Stream.Stream<GraphEvent>
     readonly flush: <E, R>(
       write: (update: LocalUpdate) => Effect.Effect<void, E, R>,
@@ -247,9 +239,14 @@ const make = (source: GraphSource) =>
     const tree = doc.getTree(TREE)
     const registry = emptyRegistry()
 
+    const unread = new Set<PageId>()
+
     const registerPages = () => {
       for (const root of tree.roots()) {
-        Option.map(livePageIdOf(root), (id) => registry.pages.set(id, root.id))
+        Option.map(livePageIdOf(root), (id) => {
+          registry.pages.set(id, root.id)
+          unread.add(id)
+        })
       }
     }
 
@@ -287,7 +284,6 @@ const make = (source: GraphSource) =>
     const pubsub = yield* PubSub.unbounded<GraphEvent>()
     const lock = yield* Semaphore.make(1)
     const persistence = yield* openFlush(doc, source.peer, lock)
-    const filled = yield* Latch.make(false)
     const serial = lock.withPermits(1)
 
     let cached: { readonly at: string; readonly pages: ReturnType<LivePages> } | undefined
@@ -340,6 +336,7 @@ const make = (source: GraphSource) =>
         )
       })
       registry.loaded.add(id)
+      unread.delete(id)
     }
 
     const register = (id: PageId) => {
@@ -348,20 +345,7 @@ const make = (source: GraphSource) =>
       }
     }
 
-    const scope = yield* Effect.scope
-
-    const fill = Effect.suspend(() =>
-      Effect.forEach(
-        [...registry.pages.keys()],
-        (id) =>
-          Effect.sync(() => {
-            register(id)
-          }).pipe(Effect.andThen(Effect.yieldNow)),
-        { discard: true },
-      ),
-    ).pipe(Effect.andThen(filled.open), inBackground, Effect.forkIn(scope))
-
-    yield* fill
+    const fill = yield* loadUnread(unread, register)
 
     const pages = serial(Effect.sync(() => listed().map(([, page]) => page)))
 
@@ -423,7 +407,7 @@ const make = (source: GraphSource) =>
         Effect.catchTag("BlockNotFound", (missing) =>
           registry.blocks.has(id)
             ? Effect.fail(missing)
-            : Effect.andThen(filled.await, serial(findBlock(id))),
+            : Effect.andThen(fill, serial(findBlock(id))),
         ),
       )
 
@@ -465,7 +449,7 @@ const make = (source: GraphSource) =>
       serial(
         transact(client, [command], typedBlock(command)).pipe(
           Effect.catchTag("Unresolved", () =>
-            Effect.andThen(filled.await, transact(client, [command], typedBlock(command))),
+            Effect.andThen(fill, transact(client, [command], typedBlock(command))),
           ),
           committed,
         ),
@@ -483,9 +467,7 @@ const make = (source: GraphSource) =>
       }
 
       return serial(
-        Effect.andThen(filled.await, transact(client, commands, typedInOneBlock(commands))).pipe(
-          committed,
-        ),
+        Effect.andThen(fill, transact(client, commands, typedInOneBlock(commands))).pipe(committed),
       )
     }
 
@@ -555,8 +537,6 @@ const make = (source: GraphSource) =>
                 return reached
               }),
             ),
-            Effect.tap(filled.close),
-            Effect.tap(fill),
           )
         }),
       )
@@ -609,7 +589,7 @@ const make = (source: GraphSource) =>
     const load = (loaded: readonly PageTree[]) =>
       serial(Effect.flatMap(Clock.currentTimeMillis, (now) => append(loaded, now)))
 
-    const seed = (seeded: readonly PageTree[]) =>
+    const seed = (seeded: readonly PageTree[], report: "events" | "deferred" = "events") =>
       Effect.gen(function* () {
         const digest = yield* Effect.promise(
           async () =>
@@ -643,10 +623,15 @@ const make = (source: GraphSource) =>
 
             listen()
             registerRestored()
+            const updateWritten = Option.liftPredicate(update, (written) => written.end > 0)
+
+            if (report === "deferred") {
+              return { events: [], update: updateWritten }
+            }
 
             return {
               events: yield* publish([...registry.pages.keys()].flatMap(pageEvents)),
-              update: Option.liftPredicate(update, (written) => written.end > 0),
+              update: updateWritten,
             }
           }),
         )
@@ -666,7 +651,7 @@ const make = (source: GraphSource) =>
       mergeTarget: (id) =>
         serial(
           Effect.andThen(
-            filled.await,
+            fill,
             Effect.suspend(() => mergeTargetOf({ tree, registry }, id)),
           ).pipe(Effect.orElseSucceed(() => Option.none())),
         ),
@@ -708,6 +693,6 @@ const make = (source: GraphSource) =>
       origin: serial(Effect.sync(() => originOf(doc))),
       roots: serial(Effect.sync(() => rootsOf(doc))),
       rootsIn: (bytes) => rootsInBlob(bytes, pagesOfTree),
-      loaded: filled.await,
+      loaded: fill,
     })
   })

@@ -8,6 +8,8 @@ A tool: the benchmarks that CI runs on every push. Each fails when a budgeted nu
 pnpm --filter @seqno/bench bench
 ```
 
+Import timing includes generating the fixture, reading it, seeding a fresh graph and exporting its snapshot. As in the web app, building the index and recording block locations happen together and are timed separately.
+
 It generates the seeded 50k-block graph from `@seqno/fixtures`, imports it, and takes a snapshot, once in each layout: the one tree picked folders use, and a tree per page, which graphs kept in the browser use (rows marked "a tree per page"). The bulk commands run on their own graph, the 20k-block page the Chrome benchmark scrolls, opened fresh for each, once in each layout. Then, for each layout:
 
 | Number                                               | Budget | How                                                                                                                                                                                              |

@@ -15,6 +15,7 @@ export { FolderError, GraphFolder, layerFileSystem } from "./folder.ts"
 
 export {
   classify,
+  containsPageFiles,
   configPath,
   ownsPath,
   readFile,

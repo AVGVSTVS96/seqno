@@ -22,7 +22,8 @@ const deserializer =
       ),
     )
 
-const driverOf = (module: Module, db: Database): Driver => {
+const driverOf = (module: Module, initial: Database): Driver & { readonly close: () => void } => {
+  let db = initial
   const into = deserializer(module)
   const cache = new Map<string, PreparedStatement>()
 
@@ -50,6 +51,9 @@ const driverOf = (module: Module, db: Database): Driver => {
   }
 
   return {
+    close: () => {
+      db.close()
+    },
     exec: (sql) => void db.exec(sql),
     run: (sql, params) => void bound(sql, params).stepReset(),
     all: (sql, params) => {
@@ -73,16 +77,14 @@ const driverOf = (module: Module, db: Database): Driver => {
       try {
         into(scratch, image)
         scratch.exec("SELECT count(*) FROM sqlite_schema")
-      } finally {
+      } catch (error) {
         scratch.close()
-      }
-
-      for (const statement of cache.values()) {
-        statement.finalize()
+        throw error
       }
 
       cache.clear()
-      into(db, image)
+      db.close()
+      db = scratch
     },
   }
 }
@@ -90,11 +92,10 @@ const driverOf = (module: Module, db: Database): Driver => {
 const layerOf = (open: (module: Module) => Effect.Effect<Database, IndexError>) =>
   layerDriver(
     Effect.flatMap(sqlite3, (module) =>
-      Effect.acquireRelease(open(module), (db) =>
-        Effect.sync(() => {
-          db.close()
-        }),
-      ).pipe(Effect.map((db) => driverOf(module, db))),
+      Effect.acquireRelease(
+        Effect.map(open(module), (db) => driverOf(module, db)),
+        (driver) => Effect.sync(driver.close),
+      ),
     ),
   )
 

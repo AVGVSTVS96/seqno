@@ -78,7 +78,7 @@ const snapshotOfGenerated = ({ empty, incoming }: Layout) =>
 
     const imported = yield* importGraph.pipe(Effect.provide(Layer.merge(folder, LogseqSyntaxLive)))
     const graph = yield* empty("1")
-    yield* graph.seed(incoming(imported.pages))
+    yield* graph.seed(incoming(imported.pages), "deferred")
 
     return yield* graph.snapshot
   })

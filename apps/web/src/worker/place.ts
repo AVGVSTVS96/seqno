@@ -2,7 +2,8 @@ import { Context, Effect, Layer, Schema } from "effect"
 import type { Option, Stream } from "effect"
 import { DeviceId } from "@seqno/domain"
 import type { IndexError, Sqlite } from "@seqno/index"
-import { FolderError, GraphFolder } from "@seqno/interop"
+import { FolderError, GraphFolder, containsPageFiles, configPath } from "@seqno/interop"
+import type { LogseqConfig } from "@seqno/interop"
 import { Entry, editLogDir } from "@seqno/vault"
 import type { PendingUpdate, Storage, StorageFailed } from "@seqno/vault"
 import type { GraphUnavailable } from "@seqno/rpc"
@@ -58,7 +59,7 @@ export class Device extends Context.Service<
   { readonly device: DeviceId; readonly formerPeers: readonly string[] }
 >()("@seqno/web/worker/Device") {}
 
-const vaultFolders = new Set(["updates", "snapshots", "seen", editLogDir])
+const vaultFolders = new Set(["updates", "snapshots", "seen", ".git", editLogDir])
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -68,7 +69,14 @@ const folderError =
   (error: { readonly _tag: string }): FolderError =>
     new FolderError({ path, reason: "reason" in error ? String(error.reason) : error._tag })
 
-export const storageFolder = (storage: Storage["Service"]): GraphFolder["Service"] => {
+export const storageFolder = (
+  storage: Storage["Service"],
+  config: LogseqConfig,
+): GraphFolder["Service"] => {
+  const visit = (path: string) =>
+    !vaultFolders.has(path) &&
+    (configPath.startsWith(`${path}/`) || containsPageFiles(path, config))
+
   const walk = (dir: string): Effect.Effect<readonly string[], FolderError> =>
     Effect.flatMap(Effect.mapError(storage.list(dir), folderError(dir)), (entries) =>
       Effect.map(
@@ -77,8 +85,7 @@ export const storageFolder = (storage: Storage["Service"]): GraphFolder["Service
 
           return Entry.$match(entry, {
             File: () => Effect.succeed([path]),
-            Directory: () =>
-              dir === "" && vaultFolders.has(entry.name) ? Effect.succeed([]) : walk(path),
+            Directory: () => (visit(path) ? walk(path) : Effect.succeed([])),
           })
         }),
         (nested) => nested.flat(),
@@ -98,5 +105,5 @@ export const storageFolder = (storage: Storage["Service"]): GraphFolder["Service
   })
 }
 
-export const layerFolder = (storage: Storage["Service"]) =>
-  Layer.succeed(GraphFolder, storageFolder(storage))
+export const layerFolder = (storage: Storage["Service"], config: LogseqConfig) =>
+  Layer.succeed(GraphFolder, storageFolder(storage, config))

@@ -125,6 +125,7 @@ const watchQuery = (session: Session, text: string) =>
       new QueryInvalid({ query: text, reason: error.message })
 
     const query = yield* Effect.mapError(Effect.fromResult(parseQuery(text)), invalid)
+    yield* session.indexed
     const ctx = { today: journalDayOf(yield* Clock.currentTimeMillis) }
 
     return session.index.watchQuery(query, ctx).pipe(

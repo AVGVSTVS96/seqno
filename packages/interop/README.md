@@ -17,6 +17,7 @@ The core side's bridge to Logseq: it imports a Logseq file-based graph folder as
 | `fileBodyFromTitle`, `titleFromFileBody`                      | Logseq's file name rules (`___` for `/`, percent-encoded reserved characters) as a strict inverse pair.                                                           |
 | `formatJournalDay`, `parseJournalDay`                         | Journal file names and titles in every date format Logseq's settings offer.                                                                                       |
 
+- The importer reads up to eight source files at a time and processes their contents in listing order. A slow file cannot change which page wins a name collision.
 - Ids are a function of the folder: every id that isn't kept from an `id::` comes from a generator seeded with a hash of `config.edn` and every imported file, so the same files always give the same ids.
 - Block `id::` values that are UUIDv7 become the `BlockId`; any other id stays in `props.id`, and the mirror writes it back.
 - Importing a canonical Logseq graph and rendering the mirror gives back the same bytes.

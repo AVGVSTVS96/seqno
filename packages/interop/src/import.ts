@@ -4,7 +4,7 @@ import type { PageId } from "@seqno/domain"
 import { PageTree } from "@seqno/rpc"
 import { LogseqConfig, defaultConfig, parseConfig } from "./config.ts"
 import { classify, configPath, readFile } from "./files.ts"
-import type { PageFile } from "./files.ts"
+import type { Classified, PageFile } from "./files.ts"
 import { GraphFolder } from "./folder.ts"
 import { contentSeed, seededIds } from "./ids.ts"
 import { LogseqSyntax } from "./outline.ts"
@@ -29,6 +29,33 @@ export type ImportedGraph = typeof ImportedGraph.Type
 
 const decodeBlockId = Schema.decodeUnknownOption(BlockId)
 
+type Source = readonly [PageFile, string]
+
+const readSource = (
+  folder: GraphFolder["Service"],
+  file: Classified,
+): Effect.Effect<Result.Result<Source, ImportIssue>> => {
+  if (Result.isFailure(file)) {
+    const { path, evicted } = file.failure
+
+    return Effect.succeed(
+      Result.fail(
+        evicted
+          ? ImportIssue.cases.NotDownloaded.make({ path })
+          : ImportIssue.cases.Unsupported.make({ path }),
+      ),
+    )
+  }
+
+  const source = file.success
+
+  return Effect.match(folder.read(source.path), {
+    onFailure: ({ reason }) =>
+      Result.fail(ImportIssue.cases.Unreadable.make({ path: source.path, reason })),
+    onSuccess: (text) => Result.succeed([source, text] as const),
+  })
+}
+
 export const importGraph = Effect.gen(function* () {
   const folder = yield* GraphFolder
   const syntax = yield* LogseqSyntax
@@ -41,34 +68,17 @@ export const importGraph = Effect.gen(function* () {
   const keptIds = new Set<string>()
   const sourceIds = new Set<string>()
 
-  const sources: Array<readonly [PageFile, string]> = []
+  const candidates = files.flatMap((path) => Option.toArray(classify(path, config)))
+  const sources: Source[] = []
 
-  for (const path of files) {
-    const classified = classify(path, config)
-
-    if (Option.isNone(classified)) {
-      continue
+  for (const read of yield* Effect.forEach(candidates, (file) => readSource(folder, file), {
+    concurrency: 8,
+  })) {
+    if (Result.isSuccess(read)) {
+      sources.push(read.success)
+    } else {
+      issues.push(read.failure)
     }
-
-    if (Result.isFailure(classified.value)) {
-      const { path: issuePath, evicted } = classified.value.failure
-      issues.push(
-        evicted
-          ? ImportIssue.cases.NotDownloaded.make({ path: issuePath })
-          : ImportIssue.cases.Unsupported.make({ path: issuePath }),
-      )
-      continue
-    }
-
-    const source = classified.value.success
-    const read = yield* Effect.result(folder.read(source.path))
-
-    if (Result.isFailure(read)) {
-      issues.push(ImportIssue.cases.Unreadable.make({ path, reason: read.failure.reason }))
-      continue
-    }
-
-    sources.push([source, read.success])
   }
 
   const ids = seededIds(

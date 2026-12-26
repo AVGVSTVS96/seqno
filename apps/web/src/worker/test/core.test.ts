@@ -31,6 +31,7 @@ import type { RpcGroup, RpcMessage } from "effect/rpc"
 import { TestClock } from "effect/testing"
 import { DeviceId, whiteboardProps } from "@seqno/domain"
 import { Graph, PeerId, graphV2Layer, journalPageId, journalsByDay } from "@seqno/graph"
+import { defaultConfig } from "@seqno/interop"
 import { layerNode } from "@seqno/index/node"
 import { AssetRpcs, CoreRpcs, PageRpcs, tabLock } from "@seqno/rpc"
 import type { PageTree, SaveState } from "@seqno/rpc"
@@ -46,7 +47,7 @@ import { GraphLocks, layerWebLocks } from "../lock.ts"
 import type { Layout } from "../layout.ts"
 import { memoryMirrorStore } from "../mirror-store.ts"
 import type { MirrorStore } from "../mirror-store.ts"
-import { Device, GraphPlaces } from "../place.ts"
+import { Device, GraphPlaces, storageFolder } from "../place.ts"
 import type { IndexFile, Starter } from "../place.ts"
 import { until } from "./clock.ts"
 
@@ -302,6 +303,58 @@ const pagesOn = (root: string, device: string) =>
   )
 
 describe("the core worker on the real graph, vault and index", () => {
+  it.effect(
+    "lists custom page directories without walking hidden files, assets or Git objects",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* emptyFolder
+          const storage = nodeStorage(root)
+          const visited: string[] = []
+
+          const files = [
+            ".git/objects/big",
+            "assets/video.mov",
+            "notes/text/hidden/secret.md",
+            "notes/text/Visible.md",
+            "notes/unrelated/private.md",
+            "journals/2026_10_05.md",
+            "logseq/config.edn",
+          ]
+
+          for (const path of files) {
+            yield* storage.write(path, new TextEncoder().encode("- contents"))
+          }
+
+          const folder = storageFolder(
+            {
+              ...storage,
+              list: (path) =>
+                Effect.suspend(() => {
+                  visited.push(path)
+
+                  return storage.list(path)
+                }),
+            },
+            { ...defaultConfig, pagesDirectory: "notes/text", hidden: ["notes/text/hidden"] },
+          )
+
+          assert.deepStrictEqual(yield* folder.list, [
+            "journals/2026_10_05.md",
+            "logseq/config.edn",
+            "notes/text/Visible.md",
+          ])
+          assert.deepStrictEqual(visited.toSorted(), [
+            "",
+            "journals",
+            "logseq",
+            "notes",
+            "notes/text",
+          ])
+        }),
+      ),
+  )
+
   it.effect(
     "the Getting started graph imports whole, every link has a page and its queries match",
     () =>

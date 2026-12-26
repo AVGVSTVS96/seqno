@@ -943,6 +943,108 @@ FROM pages p ORDER BY p.id`
     ),
   )
 
+  it.live(
+    "fills a new page across batches and keeps links, search and ancestry correct after edits",
+    () =>
+      usingIndex(sqlite())((index) =>
+        Effect.gen(function* () {
+          const source = upsertPage(notes, "Notes")
+          const target = upsertPage(project, "Project", { alias: "proj" })
+
+          const root = upsertBlock(blockId(1), notes, "TODO [#A] [[Project]] #proj [[Notes]]", {
+            props: { score: "4.5" },
+          })
+
+          const child = upsertBlock(blockId(258), notes, 'Needle "一"\n#Project', {
+            parentId: blockId(1),
+            updatedAt: 2000,
+          })
+
+          yield* index.start(pagesOf(source, target))
+
+          const filler = Array.from({ length: 256 }, (_, i) =>
+            upsertBlock(blockId(i + 2), notes, "body"),
+          )
+
+          yield* index.refresh(Stream.make([notes, [source, root, ...filler, child]] as const))
+          assert.deepStrictEqual(
+            yield* index.query("SELECT name, backlinks FROM pages ORDER BY name"),
+            [
+              ["Notes", 0],
+              ["Project", 2],
+            ],
+          )
+          assert.deepStrictEqual(yield* index.query("SELECT status, priority FROM tasks"), [
+            ["todo", "a"],
+          ])
+          assert.deepStrictEqual(yield* index.query("SELECT key, value, num FROM props"), [
+            ["score", "4.5", 4.5],
+          ])
+          assert.deepStrictEqual(
+            yield* index.query("SELECT target, tag FROM refs ORDER BY target, tag"),
+            [
+              ["notes", 0],
+              ["proj", 1],
+              ["project", 0],
+              ["project", 1],
+            ],
+          )
+          assert.deepStrictEqual(
+            yield* index.query(
+              "SELECT b.id, p.id, b.created, b.updated FROM blocks b JOIN blocks p ON p.rid = b.parent",
+            ),
+            [[blockId(258), blockId(1), 1000, 2000]],
+          )
+          assert.deepStrictEqual((yield* index.search("needle")).blocks, [
+            { blockId: blockId(258), pageId: notes, text: 'Needle "一"\n#Project' },
+          ])
+          yield* index.refresh(
+            Stream.make([notes, [source, root, upsertBlock(blockId(2), notes, "body")]] as const),
+          )
+          assert.deepStrictEqual(
+            yield* index.query("SELECT backlinks FROM pages WHERE name = 'Project'"),
+            [[1]],
+          )
+          assert.deepStrictEqual((yield* index.search("needle")).blocks, [])
+        }),
+      ),
+  )
+
+  it.live("moves an already indexed block into a newly filled page without counting it twice", () =>
+    usingIndex(sqlite())((index) =>
+      Effect.gen(function* () {
+        yield* index.apply([
+          upsertPage(project, "Project"),
+          upsertBlock(blockId(1), project, "before"),
+        ])
+        const source = upsertPage(notes, "Notes")
+        yield* index.refresh(
+          Stream.make([
+            notes,
+            [
+              source,
+              upsertBlock(blockId(1), notes, "after [[Project]]"),
+              upsertBlock(blockId(2), notes, "another"),
+            ],
+          ] as const),
+        )
+        assert.deepStrictEqual(
+          yield* index.query(
+            "SELECT p.name, b.content FROM blocks b JOIN pages p ON p.rid = b.page ORDER BY b.id",
+          ),
+          [
+            ["Notes", "after [[Project]]"],
+            ["Notes", "another"],
+          ],
+        )
+        assert.deepStrictEqual(
+          yield* index.query("SELECT backlinks FROM pages WHERE name = 'Project'"),
+          [[1]],
+        )
+      }),
+    ),
+  )
+
   it.live("refresh rewrites whole pages: blocks gone from a page go, and a page gone goes", () =>
     usingIndex(sqlite())((index) =>
       Effect.gen(function* () {

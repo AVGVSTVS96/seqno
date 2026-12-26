@@ -401,7 +401,13 @@ export const openSession = (place: GraphPlace) =>
           )
 
           if (Option.isSome(image)) {
-            yield* place.indexFile.write(image.value)
+            yield* place.indexFile.write(image.value).pipe(
+              Effect.tapError(() =>
+                Effect.sync(() => {
+                  sinceSave.rewritten += 1
+                }),
+              ),
+            )
           }
 
           return image
@@ -581,6 +587,7 @@ export const openSession = (place: GraphPlace) =>
               ),
             ),
             Effect.andThen(saveIndexNow),
+            Effect.andThen(graph.loaded),
             inBackground,
           ),
           scope,
@@ -663,7 +670,7 @@ export const openSession = (place: GraphPlace) =>
 
     if (synced.merged.length === 0 && synced.waiting.length === 0) {
       const imported = yield* importGraph.pipe(
-        Effect.provide(Layer.merge(layerFolder(place.storage), LogseqSyntaxLive)),
+        Effect.provide(Layer.merge(layerFolder(place.storage, config), LogseqSyntaxLive)),
       )
 
       importedFiles = reportOf(imported.issues)
@@ -671,13 +678,14 @@ export const openSession = (place: GraphPlace) =>
       yield* place.mirrorStore.setSkipped(
         reportOf(imported.issues.filter((issue) => issue._tag !== "DuplicateBlockId")),
       )
-      const seeded = yield* graph.seed(log.incoming(imported.pages))
+      const seeded = yield* graph.seed(log.incoming(imported.pages), "deferred")
 
       if (Option.isSome(seeded.update)) {
         yield* vault.writeUpdate(seeded.update.value.bytes)
+        yield* fillIndex(true)
+      } else {
+        yield* record(Effect.succeed(seeded.events))
       }
-
-      yield* record(Effect.succeed(seeded.events))
     }
 
     yield* record(
