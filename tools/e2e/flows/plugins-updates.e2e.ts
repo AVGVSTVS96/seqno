@@ -34,12 +34,17 @@ const countWords = async (page: Page) => {
   await page.keyboard.press("Enter")
   const editor = page.getByRole("treeitem").getByRole("textbox")
   await expect(editor).toHaveText("")
-  await page.keyboard.type("Beds /word")
-  await page.getByRole("option", { name: "Word count" }).click()
-  await expect(editor).toHaveText(/^Beds \{\{renderer :wordcount_[0-9a-f-]+\}\}$/u)
+  await page.keyboard.type("Beds")
   await page.keyboard.press("Enter")
   await page.keyboard.press("Tab")
   await page.keyboard.type("one two three")
+  await page.keyboard.press("Escape")
+  await expect(todayOn(page).getByRole("treeitem", { level: 2 })).toHaveText(["one two three"])
+  await todayOn(page).getByRole("treeitem").filter({ hasText: "Beds" }).click()
+  await page.keyboard.press("End")
+  await page.keyboard.type(" /word")
+  await page.getByRole("option", { name: "Word count" }).click()
+  await expect(editor).toHaveText(/^Beds \{\{renderer :wordcount_[0-9a-f-]+\}\}$/u)
   await page.keyboard.press("Escape")
 }
 
@@ -109,6 +114,12 @@ test("Check all updates finds a plugin's newer version, and Update all of select
   await expect.poll(keptVersions(page)).toEqual(["v2.4.3"])
   await page.keyboard.press("Escape")
   await expect(wordCount(page)).toHaveText("Mots: 3")
+  await seqno.today.getByRole("treeitem", { level: 2 }).filter({ hasText: "one two three" }).click()
+  await page.keyboard.press("End")
+  await page.keyboard.type(" four")
+  await page.keyboard.press("Escape")
+  await expect(wordCount(page)).toHaveText("Mots: 4")
+  await seqno.saved()
 
   await context.unrouteAll()
   await context.route("**", async (route) => {
@@ -116,7 +127,7 @@ test("Check all updates finds a plugin's newer version, and Update all of select
   })
   await context.setOffline(true)
   await page.reload()
-  await expect(wordCount(page)).toHaveText("Mots: 3")
+  await expect(wordCount(page)).toHaveText("Mots: 4")
   expect(
     page.frame({ url: /\/lsp\/benjypng\/logseq-wordcount-plugin\/v2\.4\.3\//u }),
   ).not.toBeNull()
