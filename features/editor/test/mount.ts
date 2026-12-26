@@ -3,7 +3,14 @@ import { Effect, Stream } from "effect"
 import { BlockId, PageId } from "@seqno/domain"
 import type { Block, Command, Page } from "@seqno/domain"
 import { createHandoff, mountBlockEditor } from "@seqno/editor"
-import type { BlockHit, CursorPlacement, EditorAction, Handoff, PageName } from "@seqno/editor"
+import type {
+  BlockHit,
+  CursorPlacement,
+  EditorAction,
+  EditorUpdate,
+  Handoff,
+  PageName,
+} from "@seqno/editor"
 
 export const blockId = BlockId.make("01920000-0000-7000-8000-000000000001")
 export const otherBlockId = BlockId.make("01920000-0000-7000-8000-000000000002")
@@ -76,13 +83,15 @@ export const mount = (
     vim = false,
   }: {
     readonly within?: Session
-    readonly updates?: Stream.Stream<Block>
+    readonly updates?: Stream.Stream<EditorUpdate>
     readonly block?: Block
     readonly vim?: boolean
   } = {},
 ) => {
   const parent = document.createElement("div")
   document.body.append(parent)
+
+  const edits: number[] = []
 
   const editor = mountBlockEditor(parent, {
     block,
@@ -95,7 +104,8 @@ export const mount = (
         within.commands.push(command)
         within.dispatches.push([command])
       },
-      dispatchAll: async (commands) => {
+      dispatchAll: async (commands, edit) => {
+        edits.push(edit)
         within.commands.push(...commands)
         within.dispatches.push(commands)
 
@@ -125,7 +135,12 @@ export const mount = (
 
   mounted.push(editor.destroy)
 
-  return { ...within, view: editor.view, popups: editor.popups, destroy: editor.destroy }
+  const update = (next: Block, count = edits.length): EditorUpdate => ({
+    block: next,
+    through: edits[count - 1] ?? 0,
+  })
+
+  return { ...within, update, view: editor.view, popups: editor.popups, destroy: editor.destroy }
 }
 
 export const press = (view: EditorView, key: string, modifiers: KeyboardEventInit = {}) =>

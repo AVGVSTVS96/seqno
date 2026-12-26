@@ -35,7 +35,7 @@ import {
   parseConfig,
   refsIn,
 } from "@seqno/interop"
-import type { SkippedFile, SyncAction, SyncStatus } from "@seqno/rpc"
+import type { EditorEdit, SkippedFile, SyncAction, SyncStatus } from "@seqno/rpc"
 import type { SyncReport, VaultChange } from "@seqno/vault"
 import { Storage, StorageFailed, Vault, covers, layer as vaultLayer } from "@seqno/vault"
 import { openAssetFiles } from "./assets.ts"
@@ -69,6 +69,7 @@ export interface Session {
   readonly blocks: (ids: readonly BlockId[]) => Effect.Effect<readonly Block[]>
   readonly blocksByRef: (uuids: readonly string[]) => Effect.Effect<readonly Block[]>
   readonly touched: SubscriptionRef.SubscriptionRef<Touched>
+  readonly release: (client: number) => Effect.Effect<void>
   readonly changes: PubSub.PubSub<Committed>
   readonly saving: SaveLog
   readonly assets: AssetFiles
@@ -78,6 +79,7 @@ export interface Session {
   readonly record: <E, R>(
     change: Effect.Effect<readonly GraphEvent[], E, R>,
     client?: number,
+    edit?: EditorEdit,
   ) => Effect.Effect<readonly GraphEvent[], E, R>
   readonly indexed: Effect.Effect<void>
   readonly rebuildIndex: Effect.Effect<void>
@@ -152,7 +154,10 @@ const reasonOf = (cause: unknown): string =>
 const serviceOf = <I, S, E, R>(tag: Context.Key<I, S>, layer: Layer.Layer<I, E, R>) =>
   Effect.map(Layer.build(layer), (context) => Context.get(context, tag))
 
-export type Touched = ReadonlySet<PageId>
+interface Touched {
+  readonly pages: ReadonlySet<PageId>
+  readonly edits: ReadonlyMap<number, number>
+}
 
 const decodePageId = Schema.decodeUnknownOption(PageId)
 
@@ -241,7 +246,7 @@ export const openSession = (place: GraphPlace) =>
   Effect.gen(function* () {
     const { device, formerPeers } = yield* Device
     const peer = yield* newPeerId
-    const touched = yield* SubscriptionRef.make<Touched>(new Set())
+    const touched = yield* SubscriptionRef.make<Touched>({ pages: new Set(), edits: new Map() })
     const changes = yield* PubSub.unbounded<Committed>()
     const saving = yield* openSaveLog
     const unsaved = yield* Latch.make(false)
@@ -326,9 +331,22 @@ export const openSession = (place: GraphPlace) =>
     const sinceSave = { pages: new Set<PageId>(), rewritten: 0 }
     const costs = { pageMs: Option.none<number>(), saveMs: Option.none<number>() }
 
-    const indexEvents = (events: readonly GraphEvent[], client: number | null) =>
-      events.length === 0
-        ? Effect.void
+    const indexEvents = (
+      events: readonly GraphEvent[],
+      client: number | null,
+      edit?: EditorEdit,
+    ) => {
+      const notify = (pages: ReadonlySet<PageId>) =>
+        SubscriptionRef.update(touched, ({ edits }) => ({
+          pages,
+          edits:
+            client === null || edit === undefined ? edits : new Map(edits).set(client, edit.id),
+        }))
+
+      return events.length === 0
+        ? edit === undefined
+          ? Effect.void
+          : notify(new Set([edit.pageId]))
         : Effect.gen(function* () {
             const pages = new Set([...events.map(ownPage), ...(yield* movedFrom(events))])
             yield* index
@@ -343,13 +361,18 @@ export const openSession = (place: GraphPlace) =>
               sinceSave.pages.add(page)
             }
 
-            yield* SubscriptionRef.set(touched, pages)
+            yield* notify(pages)
             yield* PubSub.publish(changes, { events, client, pages })
             yield* saving.edited
             yield* unsaved.open
           }).pipe(Effect.orDie)
+    }
 
-    const record = <E, R>(change: Effect.Effect<readonly GraphEvent[], E, R>, client?: number) =>
+    const record = <E, R>(
+      change: Effect.Effect<readonly GraphEvent[], E, R>,
+      client?: number,
+      edit?: EditorEdit,
+    ) =>
       Effect.suspend(() => {
         recording.pending += 1
 
@@ -357,7 +380,7 @@ export const openSession = (place: GraphPlace) =>
           Effect.suspend(() =>
             recording.switching
               ? Effect.interrupt
-              : Effect.tap(change, (events) => indexEvents(events, client ?? null)),
+              : Effect.tap(change, (events) => indexEvents(events, client ?? null, edit)),
           ),
         )
       }).pipe(
@@ -966,6 +989,17 @@ export const openSession = (place: GraphPlace) =>
       blocks,
       blocksByRef,
       touched,
+      release: (client) =>
+        Effect.gen(function* () {
+          yield* graph.release(String(client))
+          yield* saving.release(client)
+          yield* SubscriptionRef.update(touched, ({ edits }) => {
+            const remaining = new Map(edits)
+            remaining.delete(client)
+
+            return { pages: new Set<PageId>(), edits: remaining }
+          })
+        }),
       changes,
       saving,
       assets,

@@ -11,6 +11,8 @@ test.beforeEach(async ({ page, seqno }) => {
 })
 
 test("keys typed right after Enter land in the new block", async ({ page, seqno }) => {
+  await page.keyboard.type("x")
+  await page.keyboard.press("Backspace")
   await page.keyboard.press("Enter")
   await page.keyboard.type("typed without waiting")
   await expect(seqno.today.getByRole("treeitem")).toHaveText([

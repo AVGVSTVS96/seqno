@@ -12,6 +12,7 @@ export interface SaveLog {
   readonly saved: (at: number) => Effect.Effect<void>
   readonly failed: (reason: string) => Effect.Effect<void>
   readonly handled: (client: number, seq: number) => Effect.Effect<void>
+  readonly release: (client: number) => Effect.Effect<void>
   readonly watch: (client: number) => Stream.Stream<SaveState>
 }
 
@@ -45,6 +46,7 @@ export const openSaveLog = Effect.gen(function* () {
 
         return publish(state)
       }),
+    release: (client) => Effect.sync(() => void handled.delete(client)),
     watch: (client) =>
       Stream.map(SubscriptionRef.changes(ref), ({ state, through }) => {
         const mine = through.get(client)

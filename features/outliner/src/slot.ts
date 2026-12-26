@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import type { Block, Command } from "@seqno/domain"
+import type { EditorEdit } from "@seqno/rpc"
 
 export const EditorIntent = Schema.TaggedUnion({
   Split: { at: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) },
@@ -24,6 +25,6 @@ export interface EditorSlotProps {
   readonly block: Block
   readonly caret: number
   readonly dispatch: (command: Command) => void
-  readonly dispatchAll: (commands: readonly Command[]) => Promise<boolean>
+  readonly dispatchAll: (commands: readonly Command[], edit?: EditorEdit) => Promise<boolean>
   readonly onIntent: (intent: EditorIntent) => void
 }

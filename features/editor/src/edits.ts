@@ -51,47 +51,6 @@ export const minimalChange = (current: string, next: string): TextChange => {
   }
 }
 
-export interface TextSync {
-  readonly local: (text: string) => void
-  readonly external: () => void
-  readonly isNews: (text: string) => boolean
-  readonly confirmed: () => boolean
-}
-
-export const textSync = (confirmed: string, pending: string[]): TextSync => {
-  let base: string | null = confirmed
-
-  return {
-    local: (text) => {
-      pending.push(text)
-    },
-    external: () => {
-      base = null
-      pending.length = 0
-    },
-    isNews: (text) => {
-      const echo = pending.indexOf(text)
-
-      if (echo !== -1) {
-        base = text
-        pending.splice(0, echo + 1)
-
-        return false
-      }
-
-      if (text === base) {
-        return false
-      }
-
-      base = text
-      pending.length = 0
-
-      return true
-    },
-    confirmed: () => pending.length === 0,
-  }
-}
-
 export const placeCursor = (view: EditorView, placement: CursorPlacement): SelectionRange => {
   const length = view.state.doc.length
 

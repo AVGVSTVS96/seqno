@@ -5,6 +5,7 @@ export {
   mountBlockEditor,
   type BlockEditorOptions,
   type EditingBlock,
+  type EditorUpdate,
   type MountedEditor,
 } from "./editor.ts"
 

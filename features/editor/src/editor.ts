@@ -9,7 +9,7 @@ import { autopair } from "./autopair.ts"
 import type { SlashCommand } from "./commands.ts"
 import { completion, createPopupStore } from "./completion.ts"
 import type { PopupStore } from "./completion.ts"
-import { fromGraph, minimalChange, placeCursor, textSync } from "./edits.ts"
+import { fromGraph, minimalChange, placeCursor } from "./edits.ts"
 import { blockFields } from "./fields.ts"
 import { pasteOutline } from "./paste.ts"
 import { headingLevel } from "./format.ts"
@@ -21,10 +21,17 @@ import { blockKeymap, propertiesKeymap } from "./keymap.ts"
 import { editorTheme } from "./theme.ts"
 import { enterInsert, vimMode } from "./vim.ts"
 
+export interface EditorUpdate {
+  readonly block: Block
+  readonly through: number
+}
+
+let nextEdit = 0
+
 export interface BlockEditorOptions {
   readonly block: Block
   readonly cursor: CursorPlacement
-  readonly updates: Stream.Stream<Block>
+  readonly updates: Stream.Stream<EditorUpdate>
   readonly host: EditorHost
   readonly handoff: Handoff
   readonly properties?: PropertyTarget
@@ -83,24 +90,31 @@ export const mountBlockEditor = (
   const fields = blockFields(block.id, block, target, hidden, propertyStyle)
   const draft = fields.draftOf(block)
 
-  const commit = async (commands: readonly Command[]) => {
-    if (!(await host.dispatchAll(commands))) {
-      resync()
-    }
-  }
-
   const merged =
     arrival?._tag === "Merged"
       ? fields.draftOf({ ...block, text: block.text + arrival.tail })
       : null
 
-  const sync = textSync(draft, merged === null ? [] : [merged])
+  let pending = 0
+  let merging = merged !== null && merged !== draft
+
+  const commit = async (commands: readonly Command[]) => {
+    nextEdit += 1
+    const edit = nextEdit
+    pending = edit
+
+    if (!(await host.dispatchAll(commands, edit)) && pending === edit) {
+      resync()
+    }
+  }
+
   const doc = () => view.state.doc.toString()
   let fromHistory = false
 
   const dispatch = (command: Command) => {
     if (command._tag === "Undo" || command._tag === "Redo") {
-      sync.external()
+      pending = 0
+      merging = false
       fromHistory = true
     }
 
@@ -114,7 +128,7 @@ export const mountBlockEditor = (
   const waiting: Array<() => void> = []
 
   const whenConfirmed = (run: () => void) => {
-    if (sync.confirmed()) {
+    if (pending === 0 && !merging) {
       run()
     } else {
       waiting.push(run)
@@ -178,8 +192,6 @@ export const mountBlockEditor = (
               if (commands.length > 0) {
                 void commit(commands)
               }
-
-              sync.local(transaction.newDoc.toString())
             }
           }
         }),
@@ -211,30 +223,37 @@ export const mountBlockEditor = (
   view.focus()
   handoff.arrive(view)
 
-  const receive = (next: Block) => {
+  const receive = ({ block: next, through }: EditorUpdate) => {
     seen = next
-    const current = view.state.doc.toString()
-    const shown = fields.draftOf(next)
 
-    if (sync.isNews(shown)) {
-      fields.reset(next)
-
-      if (current !== shown) {
-        const change = minimalChange(current, shown)
-        view.dispatch({
-          changes: change,
-          annotations: fromGraph.of(true),
-          selection: fromHistory ? { anchor: change.from + change.insert.length } : undefined,
-        })
-      }
-
-      fromHistory = false
+    if (through < pending) {
+      return
     }
 
-    if (sync.confirmed()) {
-      for (const run of waiting.splice(0)) {
-        run()
-      }
+    const current = doc()
+    const shown = fields.draftOf(next)
+
+    if (merging && pending === 0 && shown === draft) {
+      return
+    }
+
+    pending = 0
+    merging = false
+    fields.reset(next)
+
+    if (current !== shown) {
+      const change = minimalChange(current, shown)
+      view.dispatch({
+        changes: change,
+        annotations: fromGraph.of(true),
+        selection: fromHistory ? { anchor: change.from + change.insert.length } : undefined,
+      })
+    }
+
+    fromHistory = false
+
+    for (const run of waiting.splice(0)) {
+      run()
     }
 
     if (next.parentId !== parentId) {
@@ -247,8 +266,9 @@ export const mountBlockEditor = (
   }
 
   const resync = () => {
-    sync.external()
-    receive(seen)
+    pending = 0
+    merging = false
+    receive({ block: seen, through: 0 })
   }
 
   const listening = Effect.runFork(

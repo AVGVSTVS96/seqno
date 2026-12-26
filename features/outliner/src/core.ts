@@ -3,6 +3,7 @@ import { Atom, Reactivity } from "effect/reactivity"
 import { normalizePageName } from "@seqno/domain"
 import type { BlockId, Command, GraphEvent, PageId } from "@seqno/domain"
 import { CommandRejected, CoreClient } from "@seqno/rpc"
+import type { EditorEdit } from "@seqno/rpc"
 import { historyFocus } from "./history.ts"
 import type { Editing, HistoryStep } from "./history.ts"
 
@@ -82,11 +83,15 @@ const dispatched = (command: Command, get: Atom.FnContext) =>
 export const dispatchAtom = coreRuntime.fn(dispatched, { concurrent: true })
 
 export const dispatchAllAtom = coreRuntime.fn(
-  (commands: readonly Command[], get) =>
-    Effect.flatMap(CoreClient, (client) => client.DispatchAll({ commands })).pipe(
-      Effect.tap(invalidatePageList),
-      (effect) => reportRejection(effect, get),
-    ),
+  (
+    batch:
+      | readonly Command[]
+      | { readonly commands: readonly Command[]; readonly edit: EditorEdit },
+    get,
+  ) =>
+    Effect.flatMap(CoreClient, (client) =>
+      client.DispatchAll("commands" in batch ? batch : { commands: batch }),
+    ).pipe(Effect.tap(invalidatePageList), (effect) => reportRejection(effect, get)),
   { concurrent: true },
 )
 

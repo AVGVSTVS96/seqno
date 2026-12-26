@@ -428,8 +428,8 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
   const run = useAtomSet(dispatchAtom, { mode: "promiseExit" })
   const runAll = useAtomSet(dispatchAllAtom, { mode: "promiseExit" })
 
-  const dispatchAll = async (commands: readonly Command[]) =>
-    await runAll(commands).then(Exit.isSuccess)
+  const dispatchAll: EditorSlotProps["dispatchAll"] = async (commands, edit) =>
+    await runAll(edit === undefined ? commands : { commands, edit }).then(Exit.isSuccess)
 
   const toolbar = useRef<HTMLButtonElement>(null)
   const pressed = useRef<BlockId | null>(null)

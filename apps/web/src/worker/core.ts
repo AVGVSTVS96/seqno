@@ -39,7 +39,14 @@ import {
   PageRpcs,
   QueryInvalid,
 } from "@seqno/rpc"
-import type { GraphMoved, GraphNode, GraphOpened, QueryResult, Reference } from "@seqno/rpc"
+import type {
+  EditorEdit,
+  GraphMoved,
+  GraphNode,
+  GraphOpened,
+  QueryResult,
+  Reference,
+} from "@seqno/rpc"
 import { everyPage, pagesReached } from "./exporting.ts"
 import { journalDayOf, journalDayOfTitle, todayDeleted, withJournalDay } from "./journal.ts"
 import { GraphLocks } from "./lock.ts"
@@ -326,9 +333,7 @@ const SessionsLive = Layer.effect(
 
     const release = (shared: Shared, client: number) =>
       Effect.exit(
-        Effect.flatMap(Deferred.await(shared.opened), (session) =>
-          session.graph.release(String(client)),
-        ),
+        Effect.flatMap(Deferred.await(shared.opened), (session) => session.release(client)),
       )
 
     const saveIndexOf = (shared: Shared) =>
@@ -421,11 +426,11 @@ const SessionsLive = Layer.effect(
   }),
 )
 
-const pageChanges = (session: Session, pageId: PageId) =>
+const pageChanges = (session: Session, pageId: PageId, client: number) =>
   SubscriptionRef.changes(session.touched).pipe(
     Stream.zipWithIndex,
-    Stream.filter(([touched, at]) => at === 0 || touched.has(pageId)),
-    Stream.as(undefined),
+    Stream.filter(([touched, at]) => at === 0 || touched.pages.has(pageId)),
+    Stream.map(([touched]) => touched.edits.get(client)),
   )
 
 const afterIndex =
@@ -439,7 +444,12 @@ const CoreHandlers = CoreRpcs.toLayer(
     const indexed = afterIndex(following)
     const places = yield* GraphPlaces
 
-    const dispatchAll = (client: number, commands: readonly Command[], seq?: number) =>
+    const dispatchAll = (
+      client: number,
+      commands: readonly Command[],
+      seq?: number,
+      edit?: EditorEdit,
+    ) =>
       Effect.flatMap(current(client), (session) =>
         Effect.gen(function* () {
           const expanded = yield* Effect.forEach(commands, (command) =>
@@ -449,7 +459,7 @@ const CoreHandlers = CoreRpcs.toLayer(
           const today = yield* todayDeleted(session.graph, commands)
 
           const dispatch = (batch: readonly Command[]) =>
-            session.record(session.graph.dispatchAll(batch, String(client)), client)
+            session.record(session.graph.dispatchAll(batch, String(client)), client, edit)
 
           const events = yield* dispatch(expanded.flat())
 
@@ -470,7 +480,8 @@ const CoreHandlers = CoreRpcs.toLayer(
       OpenGraph: ({ graph, wait }, { client }) => open(client.id, graph, wait ?? false),
       ForgetGraph: ({ graph }) => places.forget(graph),
       Dispatch: ({ command, seq }, { client }) => dispatchAll(client.id, [command], seq),
-      DispatchAll: ({ commands, seq }, { client }) => dispatchAll(client.id, commands, seq),
+      DispatchAll: ({ commands, seq, edit }, { client }) =>
+        dispatchAll(client.id, commands, seq, edit),
       GetPages: (_, { client }) =>
         Effect.flatMap(current(client.id), (session) => session.graph.pages),
       GetPage: ({ pageId }, { client }) =>
@@ -498,8 +509,14 @@ const CoreHandlers = CoreRpcs.toLayer(
         ),
       WatchPage: ({ pageId }, { client }) =>
         following(client.id, (session) =>
-          pageChanges(session, pageId).pipe(
-            Stream.filterMapEffect(() => Effect.result(session.graph.page(pageId))),
+          pageChanges(session, pageId, client.id).pipe(
+            Stream.filterMapEffect((through) =>
+              Effect.result(
+                Effect.map(session.graph.page(pageId), (page) =>
+                  through === undefined ? page : { ...page, through },
+                ),
+              ),
+            ),
           ),
         ),
       WatchQuery: ({ query }, { client }) =>

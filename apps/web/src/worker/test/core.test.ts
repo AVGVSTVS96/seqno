@@ -1953,6 +1953,49 @@ UPDATE meta SET value = '{"version":{"999":1},"pageMs":0}' WHERE key = 'stamp';`
     ),
   )
 
+  it.live("a page reports the edits it includes for each tab even when the text is unchanged", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const tab = yield* tabsOn(yield* copyOfFixture)
+        const first = yield* tab(0)
+        const second = yield* tab(1)
+        yield* first.OpenGraph({ graph: "og-shared" })
+        yield* second.OpenGraph({ graph: "og-shared" })
+        const pageId = named(yield* first.GetPages(), "tasks").id
+        const mine = yield* Stream.toQueue(first.WatchPage({ pageId }), { capacity: "unbounded" })
+
+        const theirs = yield* Stream.toQueue(second.WatchPage({ pageId }), {
+          capacity: "unbounded",
+        })
+
+        const before = yield* Queue.take(mine)
+        yield* Queue.take(theirs)
+        const blockId = before.blocks[0]?.id ?? assert.fail("no task")
+
+        yield* first.DispatchAll({
+          commands: [{ _tag: "EditText", blockId, from: 0, to: 0, insert: "!" }],
+          edit: { pageId, id: 5 },
+        })
+        assert.strictEqual((yield* Queue.take(mine)).through, 5)
+        assert.isUndefined((yield* Queue.take(theirs)).through)
+
+        yield* second.DispatchAll({
+          commands: [{ _tag: "EditText", blockId, from: 0, to: 1, insert: "" }],
+          edit: { pageId, id: 12 },
+        })
+        const restored = yield* Queue.take(mine)
+        assert.strictEqual(restored.through, 5)
+        assert.deepStrictEqual(restored.blocks, before.blocks)
+        assert.strictEqual((yield* Queue.take(theirs)).through, 12)
+
+        yield* first.DispatchAll({ commands: [], edit: { pageId, id: 6 } })
+        const unchanged = yield* Queue.take(mine)
+        assert.strictEqual(unchanged.through, 6)
+        assert.deepStrictEqual(unchanged.blocks, before.blocks)
+      }),
+    ),
+  )
+
   it.live("two tabs share one graph: what one types, the other sees at once", () =>
     Effect.scoped(
       Effect.gen(function* () {

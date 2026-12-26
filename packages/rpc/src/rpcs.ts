@@ -102,8 +102,16 @@ export const Dispatch = Rpc.make("Dispatch", {
   error: Schema.Union([GraphNotOpen, CommandRejected]),
 })
 
+export const EditorEdit = Schema.Struct({ pageId: PageId, id: Schema.Int })
+
+export type EditorEdit = typeof EditorEdit.Type
+
 export const DispatchAll = Rpc.make("DispatchAll", {
-  payload: { commands: Schema.Array(Command), seq: Schema.optionalKey(Schema.Int) },
+  payload: {
+    commands: Schema.Array(Command),
+    seq: Schema.optionalKey(Schema.Int),
+    edit: Schema.optionalKey(EditorEdit),
+  },
   success: Schema.Array(GraphEvent),
   error: Schema.Union([GraphNotOpen, CommandRejected]),
 })
@@ -145,7 +153,7 @@ export const GetBlockByRef = Rpc.make("GetBlockByRef", {
 
 export const WatchPage = Rpc.make("WatchPage", {
   payload: { pageId: PageId },
-  success: PageTree,
+  success: Schema.Struct({ ...PageTree.fields, through: Schema.optionalKey(Schema.Int) }),
   error: Schema.Union([GraphNotOpen, PageNotFound]),
   stream: true,
 })

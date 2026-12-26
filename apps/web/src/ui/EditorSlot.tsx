@@ -4,9 +4,9 @@ import { Effect, Equal, Match, Option, Schema, Stream } from "effect"
 import { AsyncResult, AtomRegistry } from "effect/reactivity"
 import { use, useContext } from "react"
 import { BlockId } from "@seqno/domain"
-import type { Block, Command } from "@seqno/domain"
+import type { Command } from "@seqno/domain"
 import { BlockEditor, createHandoff, EditorAction, LinkTarget } from "@seqno/editor"
-import type { EditorHost } from "@seqno/editor"
+import type { EditorHost, EditorUpdate } from "@seqno/editor"
 import { blockAtom, PageDialects, pageTreeAtom } from "@seqno/outliner"
 import type { EditorIntent, EditorSlotProps } from "@seqno/outliner"
 import { editorCommands, hostAtom, slashCommands as pluginSlashCommands } from "@seqno/plugins"
@@ -31,12 +31,11 @@ const intentOf = Match.type<Command>().pipe(
   Match.option,
 )
 
-const sameBlock = (left: Block, right: Block) =>
-  left.text === right.text &&
-  left.parentId === right.parentId &&
-  Equal.equals(left.props, right.props)
-
-const isBlock = (found: Block | undefined): found is Block => found !== undefined
+const sameBlock = (left: EditorUpdate, right: EditorUpdate) =>
+  left.through === right.through &&
+  left.block.text === right.block.text &&
+  left.block.parentId === right.block.parentId &&
+  Equal.equals(left.block.props, right.block.props)
 
 const blockIdOf = Schema.decodeUnknownOption(BlockId)
 
@@ -141,7 +140,7 @@ export const EditorSlot = ({ block, caret, dispatch, dispatchAll, onIntent }: Ed
         },
       })
     },
-    dispatchAll,
+    dispatchAll: async (batch, id) => await dispatchAll(batch, { pageId: block.pageId, id }),
     act: EditorAction.match({
       NewBlock: ({ below }) => {
         onIntent({ _tag: "NewBlock", below })
@@ -207,8 +206,13 @@ export const EditorSlot = ({ block, caret, dispatch, dispatchAll, onIntent }: Ed
   }
 
   const updates = AtomRegistry.toStreamResult(registry, pageTreeAtom(block.pageId)).pipe(
-    Stream.map((tree) => tree.blocks.find((candidate) => candidate.id === block.id)),
-    Stream.filter(isBlock),
+    Stream.flatMap((tree) => {
+      const found = tree.blocks.find((candidate) => candidate.id === block.id)
+
+      return found === undefined
+        ? Stream.empty
+        : Stream.succeed({ block: found, through: tree.through ?? 0 })
+    }),
     Stream.changesWith(sameBlock),
     Stream.ignore,
   )

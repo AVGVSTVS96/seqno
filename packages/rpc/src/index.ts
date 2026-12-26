@@ -51,6 +51,7 @@ export {
   CoreRpcs,
   Dispatch,
   DispatchAll,
+  EditorEdit,
   ExportedTree,
   ExportPages,
   GetBlock,

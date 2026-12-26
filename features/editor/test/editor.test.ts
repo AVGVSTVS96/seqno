@@ -2,6 +2,7 @@ import { EditorSelection } from "@codemirror/state"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect, Match, PubSub, Stream } from "effect"
 import type { Block, Command } from "@seqno/domain"
+import type { EditorUpdate } from "@seqno/editor"
 import {
   blockId,
   blockOf,
@@ -69,9 +70,9 @@ describe("structural keys", () => {
 
   it.effect("waits for the graph to have the block's text before splitting", () =>
     Effect.gen(function* () {
-      const updates = yield* PubSub.unbounded<Block>()
+      const updates = yield* PubSub.unbounded<EditorUpdate>()
 
-      const { view, commands } = mount(
+      const { update, view, commands } = mount(
         "hello big world",
         { _tag: "Start" },
         { updates: Stream.fromPubSub(updates) },
@@ -80,9 +81,50 @@ describe("structural keys", () => {
       view.dispatch({ selection: EditorSelection.single(5, 9) })
       press(view, "Enter")
       const before = [...commands]
-      yield* PubSub.publish(updates, blockOf("hello world"))
+      yield* PubSub.publish(updates, update(blockOf("hello world")))
       yield* Effect.yieldNow
       assert.deepStrictEqual(before, [{ _tag: "EditText", blockId, from: 5, to: 9, insert: "" }])
+      assert.deepStrictEqual(commands.at(-1), { _tag: "SplitBlock", blockId, at: 5 })
+    }),
+  )
+
+  it.effect("splits when the graph coalesces edits that revisit the same text", () =>
+    Effect.gen(function* () {
+      const updates = yield* PubSub.unbounded<EditorUpdate>()
+
+      const { update, view, commands } = mount(
+        "draft",
+        { _tag: "End" },
+        { updates: Stream.fromPubSub(updates) },
+      )
+
+      typeKeys(view, "s!")
+      press(view, "Backspace")
+      press(view, "Enter")
+      yield* PubSub.publish(updates, update(blockOf("drafts")))
+      yield* Effect.yieldNow
+      assert.deepStrictEqual(commands.at(-1), { _tag: "SplitBlock", blockId, at: 6 })
+    }),
+  )
+
+  it.effect("waits for the latest edit when the text returns to its starting value", () =>
+    Effect.gen(function* () {
+      const updates = yield* PubSub.unbounded<EditorUpdate>()
+
+      const { update, view, commands } = mount(
+        "draft",
+        { _tag: "End" },
+        { updates: Stream.fromPubSub(updates) },
+      )
+
+      typeKeys(view, "!")
+      press(view, "Backspace")
+      press(view, "Enter")
+      yield* PubSub.publish(updates, update(blockOf("draft"), 0))
+      yield* Effect.yieldNow
+      assert.strictEqual(commands.length, 2)
+      yield* PubSub.publish(updates, update(blockOf("draft")))
+      yield* Effect.yieldNow
       assert.deepStrictEqual(commands.at(-1), { _tag: "SplitBlock", blockId, at: 5 })
     }),
   )
@@ -391,7 +433,7 @@ describe("keys typed while the next block is on its way", () => {
   it.effect("keeps holding after a replayed Enter until the block after that mounts", () =>
     Effect.gen(function* () {
       const within = session()
-      const updates = yield* PubSub.unbounded<Block>()
+      const updates = yield* PubSub.unbounded<EditorUpdate>()
       const first = mount("one", { _tag: "End" }, { within })
       press(first.view, "Enter")
 
@@ -406,7 +448,7 @@ describe("keys typed while the next block is on its way", () => {
       )
 
       const waited = within.commands.at(-1)
-      yield* PubSub.publish(updates, blockOf("a", otherBlockId))
+      yield* PubSub.publish(updates, second.update(blockOf("a", otherBlockId)))
       yield* Effect.yieldNow
       const third = mount("", { _tag: "Start" }, { within, block: blockOf("", parentBlockId) })
       assert.deepStrictEqual([text(second.view), text(third.view)], ["a", "b"])
@@ -428,9 +470,9 @@ describe("keys typed while the next block is on its way", () => {
   it.effect("go back to the same block when Enter outdents it instead of splitting", () =>
     Effect.gen(function* () {
       const within = session()
-      const updates = yield* PubSub.unbounded<Block>()
+      const updates = yield* PubSub.unbounded<EditorUpdate>()
 
-      const { view } = mount(
+      const { update, view } = mount(
         "",
         { _tag: "Start" },
         { within, updates: Stream.fromPubSub(updates), block: blockOf("", blockId, parentBlockId) },
@@ -439,7 +481,7 @@ describe("keys typed while the next block is on its way", () => {
       press(view, "Enter")
       keyOnWindow("x")
       assert.strictEqual(text(view), "")
-      yield* PubSub.publish(updates, blockOf("", blockId, null))
+      yield* PubSub.publish(updates, update(blockOf("", blockId, null)))
       yield* Effect.yieldNow
       assert.strictEqual(text(view), "x")
     }),
@@ -476,7 +518,7 @@ describe("merging into the previous block", () => {
   it.effect("shows the merged text at once and keeps the caret at the seam", () =>
     Effect.gen(function* () {
       const within = session()
-      const updates = yield* PubSub.unbounded<Block>()
+      const updates = yield* PubSub.unbounded<EditorUpdate>()
 
       const second = mount(
         "tail",
@@ -495,9 +537,9 @@ describe("merging into the previous block", () => {
 
       assert.deepStrictEqual([text(first.view), caret(first.view)], ["head tail", 5])
       typeKeys(first.view, "+")
-      yield* PubSub.publish(updates, blockOf("head "))
-      yield* PubSub.publish(updates, blockOf("head tail"))
-      yield* PubSub.publish(updates, blockOf("head +tail"))
+      yield* PubSub.publish(updates, first.update(blockOf("head "), 0))
+      yield* PubSub.publish(updates, first.update(blockOf("head tail"), 0))
+      yield* PubSub.publish(updates, first.update(blockOf("head +tail")))
       yield* Effect.yieldNow
       assert.deepStrictEqual([text(first.view), caret(first.view)], ["head +tail", 6])
       assert.deepStrictEqual(within.commands.at(-1), {
@@ -514,19 +556,19 @@ describe("merging into the previous block", () => {
 describe("text from the graph", () => {
   it.effect("applies remote text without echoing it back and ignores echoes of its own edits", () =>
     Effect.gen(function* () {
-      const updates = yield* PubSub.unbounded<Block>()
+      const updates = yield* PubSub.unbounded<EditorUpdate>()
 
-      const { view, commands } = mount(
+      const { update, view, commands } = mount(
         "draft",
         { _tag: "End" },
         { updates: Stream.fromPubSub(updates) },
       )
 
       typeKeys(view, "s!")
-      yield* PubSub.publish(updates, blockOf("drafts"))
+      yield* PubSub.publish(updates, update(blockOf("drafts"), 1))
       yield* Effect.yieldNow
       assert.strictEqual(text(view), "drafts!")
-      yield* PubSub.publish(updates, blockOf("early drafts!"))
+      yield* PubSub.publish(updates, update(blockOf("early drafts!")))
       yield* Effect.yieldNow
       assert.deepStrictEqual([text(view), caret(view)], ["early drafts!", 13])
       assert.deepStrictEqual(commands, [
@@ -538,12 +580,35 @@ describe("text from the graph", () => {
 })
 
 describe("stale and undone text", () => {
+  it.effect("accepts a remote edit that happens to match an earlier local draft", () =>
+    Effect.gen(function* () {
+      const updates = yield* PubSub.unbounded<EditorUpdate>()
+
+      const { view, update } = mount(
+        "draft",
+        { _tag: "End" },
+        { updates: Stream.fromPubSub(updates) },
+      )
+
+      typeKeys(view, "s!")
+      yield* PubSub.publish(updates, update(blockOf("drafts")))
+      yield* Effect.yieldNow
+      assert.strictEqual(text(view), "drafts")
+    }),
+  )
+
   it.effect("keeps typed text when the graph repeats the text from before the typing", () =>
     Effect.gen(function* () {
-      const updates = yield* PubSub.unbounded<Block>()
-      const { view } = mount("draft", { _tag: "End" }, { updates: Stream.fromPubSub(updates) })
+      const updates = yield* PubSub.unbounded<EditorUpdate>()
+
+      const { update, view } = mount(
+        "draft",
+        { _tag: "End" },
+        { updates: Stream.fromPubSub(updates) },
+      )
+
       typeKeys(view, "s")
-      yield* PubSub.publish(updates, blockOf("draft"))
+      yield* PubSub.publish(updates, update(blockOf("draft"), 0))
       yield* Effect.yieldNow
       assert.strictEqual(text(view), "drafts")
     }),
@@ -551,11 +616,17 @@ describe("stale and undone text", () => {
 
   it.effect("takes the graph's text after undo, even when it is the text from before", () =>
     Effect.gen(function* () {
-      const updates = yield* PubSub.unbounded<Block>()
-      const { view } = mount("draft", { _tag: "End" }, { updates: Stream.fromPubSub(updates) })
+      const updates = yield* PubSub.unbounded<EditorUpdate>()
+
+      const { update, view } = mount(
+        "draft",
+        { _tag: "End" },
+        { updates: Stream.fromPubSub(updates) },
+      )
+
       typeKeys(view, "s")
       press(view, "z", { ctrlKey: true })
-      yield* PubSub.publish(updates, blockOf("draft"))
+      yield* PubSub.publish(updates, update(blockOf("draft")))
       yield* Effect.yieldNow
       assert.strictEqual(text(view), "draft")
     }),
@@ -660,9 +731,9 @@ describe("properties", () => {
         props: { variety: "San Marzano", plants: "6" },
       }
 
-      const updates = yield* PubSub.unbounded<Block>()
+      const updates = yield* PubSub.unbounded<EditorUpdate>()
 
-      const { view, dispatches } = mount(
+      const { update, view, dispatches } = mount(
         bed.text,
         { _tag: "End" },
         { block: bed, updates: Stream.fromPubSub(updates) },
@@ -676,7 +747,7 @@ describe("properties", () => {
           for (const commands of dispatches.slice(echoed, count)) {
             graph = commands.reduce(applied, graph)
             echoed++
-            yield* PubSub.publish(updates, graph)
+            yield* PubSub.publish(updates, update(graph, echoed))
             yield* Effect.yieldNow
           }
         })

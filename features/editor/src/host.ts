@@ -52,7 +52,7 @@ export type PageName = Pick<Page, "name" | "title">
 
 export interface EditorHost {
   readonly dispatch: (command: Command) => void
-  readonly dispatchAll: (commands: readonly Command[]) => Promise<boolean>
+  readonly dispatchAll: (commands: readonly Command[], edit: number) => Promise<boolean>
   readonly act: (action: EditorAction) => void
   readonly searchPages: (query: string) => Effect.Effect<readonly PageName[]>
   readonly searchBlocks: (query: string) => Effect.Effect<readonly BlockHit[]>
