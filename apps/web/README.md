@@ -40,7 +40,7 @@ Files under `src/worker/` may import core packages; everything else here may not
 
 ## Hosting
 
-The app lives at [seqno.vercel.app/app](https://seqno.vercel.app/app/), on the homepage's origin. Vercel builds it with base `/app/` into `dist/app` (`vercel.json` at the repo root), and the homepage project rewrites `/app/*` to this project. Requests that reach `seqno-app.vercel.app` directly, without the homepage's `x-forwarded-host`, redirect to the same path under `seqno.vercel.app/app/`. Local dev and the tests run at `/`; the router takes its basepath from Vite's `BASE_URL`.
+The app lives at [seqno.app/app](https://seqno.app/app/), on the homepage's origin. Vercel builds it with base `/app/` into the site's `dist/app` (`vercel.json` at the repo root). `seqno.vercel.app` was its first address: the homepage there redirects, but the app still opens, because browsers keep the demo graphs and folder list per address. Local dev and the tests run at `/`; the router takes its basepath from Vite's `BASE_URL`.
 
 ## Run it
 

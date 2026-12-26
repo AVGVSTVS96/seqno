@@ -17,7 +17,7 @@ export const projects = (d: Days): readonly StarterFile[] => [
     `started:: ${dated(20_261_006)}`,
     "",
     "- Logseq, rebuilt local-first on Loro, SQLite and Effect. web first, then iOS and desktop",
-    "\t- [repo](https://github.com/AVGVSTVS96/seqno) · [app](https://seqno.vercel.app/app) · [site](https://seqno.vercel.app)",
+    "\t- [repo](https://github.com/AVGVSTVS96/seqno) · [app](https://seqno.app/app) · [site](https://seqno.app)",
     `- I was comparing Obsidian and Logseq two months into teaching myself to code: ${ref(ids.logseqHole)}`,
     "- I liked Logseq's sequential style. I stopped because it was unreliable, and I was bored of it. [[notes apps]]",
     ...decisions("seqno"),

@@ -8,7 +8,7 @@ import {
 import { cancelChecking, updatesChecking } from "@seqno/plugins"
 import { importReport, mirrorReportClosed, mirrorStatus, pagesMadeElsewhere } from "../../atoms.ts"
 import { IconAlertCircle, IconLoader2, IconX } from "@tabler/icons-react"
-import { useContext } from "react"
+import { useContext, useState } from "react"
 import { Option } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import type { AtomRegistry } from "effect/reactivity"
@@ -16,6 +16,7 @@ import { logseq, names } from "@seqno/dom"
 import { settingsDialogId, settingsTab } from "./state.ts"
 import { openDialog } from "./popover.tsx"
 import { HistoryNotice } from "./Devices.tsx"
+import { homepage } from "../../version.ts"
 
 interface Notice {
   readonly id: number
@@ -177,12 +178,52 @@ const CheckingUpdates = () => {
   )
 }
 
+const Moved = () => {
+  const [closed, setClosed] = useState(false)
+
+  if (closed || window.location.hostname !== "seqno.vercel.app") {
+    return null
+  }
+
+  return (
+    <div className="notice notice-report" data-moved>
+      <IconAlertCircle className="notice-icon" size={20} stroke={2} aria-hidden />
+      <div className="notice-message">
+        <p className="notice-title">seqno has moved to seqno.app</p>
+        <p className="notice-detail">
+          Open your folder again there. Edits to the demo graphs stay at this address.
+        </p>
+        <button
+          type="button"
+          className="button-secondary"
+          onClick={() => {
+            window.location.assign(`${homepage}/app/`)
+          }}
+        >
+          Open seqno.app
+        </button>
+      </div>
+      <button
+        type="button"
+        className="notice-close"
+        aria-label="Close"
+        onClick={() => {
+          setClosed(true)
+        }}
+      >
+        <IconX size={18} stroke={2} aria-hidden />
+      </button>
+    </div>
+  )
+}
+
 export const Notices = () => {
   useAtomMount(pagesMadeElsewhere)
   const [shown, setShown] = useAtom(notices)
 
   return (
     <output {...logseq("notices")} aria-live="polite">
+      <Moved />
       <HistoryNotice />
       <ImportReport />
       <MirrorReport />

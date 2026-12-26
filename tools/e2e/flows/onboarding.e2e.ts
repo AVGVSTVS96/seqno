@@ -149,18 +149,18 @@ test("a first visit offers both demo graphs before any graph opens", async ({ pa
 test("the chooser and the help menu lead back to the seqno homepage, in the same tab", async ({
   page,
 }) => {
-  await page.route("https://seqno.vercel.app/**", async (route) => {
+  await page.route("https://seqno.app/**", async (route) => {
     await route.fulfill({ contentType: "text/html", body: "<title>seqno home</title>" })
   })
   await page.goto("/")
   const about = page.getByRole("link", { name: "What is seqno?" })
-  await expect(about).toHaveAttribute("href", "https://seqno.vercel.app")
+  await expect(about).toHaveAttribute("href", "https://seqno.app")
   await expect(about).not.toHaveAttribute("target", /.+/u)
   await page.getByRole("button", { name: "Getting started", exact: true }).click()
   await expect(page.getByRole("main")).not.toBeEmpty()
   await page.getByRole("button", { name: "Help" }).click()
   await page.getByRole("menuitem", { name: "About seqno" }).click()
-  await expect(page).toHaveURL("https://seqno.vercel.app/")
+  await expect(page).toHaveURL("https://seqno.app/")
   await expect(page).toHaveTitle("seqno home")
 })
 
