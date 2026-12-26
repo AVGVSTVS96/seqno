@@ -44,7 +44,7 @@ interface Bullet {
   reach: number
 }
 
-export const GRID = 24
+const GRID = 24
 const SEED = 7
 const TAU = Math.PI * 2
 const SWIM = 34
@@ -136,14 +136,11 @@ const settledness = (b: Bullet) =>
 
 interface Temper {
   readonly zoom?: number
-  readonly calm?: number
-  readonly home?: number
   readonly bounds?: () => Box
 }
 
 export function createSchool(canvas: HTMLCanvasElement, temper: Temper = {}) {
-  const { zoom = 1, calm = CALM, home = HOME_SPEED } = temper
-  const top = Math.max(MAX_SPEED, home)
+  const { zoom = 1 } = temper
   const ctx = canvas.getContext("2d")
   const pointer = { x: -1e4, y: -1e4, vx: 0, vy: 0, inside: false, moved: false }
   let colors: Colors = { field: "#F8AA6D", bullet: "#FFF8ED", ink: "#25170D", line: 0.5 }
@@ -295,7 +292,7 @@ export function createSchool(canvas: HTMLCanvasElement, temper: Temper = {}) {
 
     pointer.moved = false
     const moving = pointer.inside && Math.hypot(pointer.vx, pointer.vy) > 40
-    const decay = Math.exp(-dt / calm)
+    const decay = Math.exp(-dt / CALM)
 
     for (const b of bullets) {
       const dx = b.x - pointer.x
@@ -311,7 +308,7 @@ export function createSchool(canvas: HTMLCanvasElement, temper: Temper = {}) {
       const hx = b.hx - b.x
       const hy = b.hy - b.y
       const hd = Math.hypot(hx, hy) || 1
-      const want = Math.min(home, hd * GAIN)
+      const want = Math.min(HOME_SPEED, hd * GAIN)
       let ax = ((hx / hd) * want - b.vx) * STEER * (1 - w)
       let ay = ((hy / hd) * want - b.vy) * STEER * (1 - w)
 
@@ -387,9 +384,9 @@ export function createSchool(canvas: HTMLCanvasElement, temper: Temper = {}) {
       b.vy += ay * dt
       const speed = Math.hypot(b.vx, b.vy)
 
-      if (speed > top) {
-        b.vx *= top / speed
-        b.vy *= top / speed
+      if (speed > MAX_SPEED) {
+        b.vx *= MAX_SPEED / speed
+        b.vy *= MAX_SPEED / speed
       }
 
       b.x += b.vx * dt

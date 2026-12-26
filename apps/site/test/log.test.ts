@@ -9,17 +9,17 @@ const page = () =>
 const last = () => `${notes.get().log.length} ${notes.get().log.at(-1)?.what ?? ""}`
 
 test("editing the outline numbers every edit, and undo is an edit too", () => {
-  expect(last()).toBe("8 Folded “Fold away what you’re done with.”")
+  expect(last()).toBe("8 Folded “Fold away what you’re…”")
 
-  const fresh = notes.split(1, 26)
+  const fresh = notes.split(1, 27)
   notes.write(fresh, "Mil")
   notes.write(fresh, "Milk")
   expect(last()).toBe("10 Typed “Milk”")
 
   notes.nest(fresh, 1)
   expect(page().slice(0, 3)).toEqual([
-    "Everything here is a block. Click one and type.",
-    "  Enter starts the next one.",
+    "This page is live. Click a line and type.",
+    "  Enter starts the next block",
     "    Milk",
   ])
 
@@ -31,14 +31,14 @@ test("editing the outline numbers every edit, and undo is an edit too", () => {
 test("moving a block takes its branch along, folded blocks included", () => {
   notes.move(3, 0, 0)
   expect(page().slice(0, 2)).toEqual([
-    "Fold away what you’re done with.",
-    "Everything here is a block. Click one and type.",
+    "Fold away what you’re done with",
+    "This page is live. Click a line and type.",
   ])
 
   notes.fold(3)
   expect(page().slice(0, 2)).toEqual([
-    "Fold away what you’re done with.",
-    "  It’s all still in here, waiting.",
+    "Fold away what you’re done with",
+    "  It’s all still in here, waiting",
   ])
 })
 

@@ -55,13 +55,15 @@ Rules:
 
 ## Type
 
-All three families are under the SIL Open Font License and self-hosted from `fonts/` (latin subset, woff2, licenses next to them).
+The three brand families are under the SIL Open Font License and self-hosted from `fonts/` (latin subset, woff2, licenses next to them).
 
 | family                  | file                                                              | use                                 |
 | ----------------------- | ----------------------------------------------------------------- | ----------------------------------- |
 | **Wix Madefor Display** | `wix-madefor-display.woff2` (variable wght 400–800)               | logo, headlines, taglines           |
 | **Wix Madefor Text**    | `wix-madefor-text.woff2`, `-italic.woff2` (variable wght 400–800) | body, UI, buttons                   |
 | **Commit Mono**         | `commit-mono-400.woff2`, `commit-mono-500.woff2`                  | labels, numbers, the odometer, code |
+
+Inter is only for redrawn pages of the app, because the app uses it.
 
 Display and Text were drawn as one family: Display is tighter for big sizes, Text is opened up for small ones. The Display's round o and q are the same circle as the bullet, which is why the wordmark and the creatures belong together. Commit Mono has the warmth of a typewriter, fixed-width figures for the odometer, and is a face Bassim saved himself.
 
@@ -120,8 +122,8 @@ Contrast ratios are against `--paper` (or the field, for field tokens). OKLCH so
 ## Grid and spacing
 
 - **The row is 24px.** The outliner's row and indent are both 24. The field's dot grid is 24px, with dots at the center of each cell (`radial-gradient(circle, var(--grid-dot) 1px, transparent 1.4px) 0 0 / 24px 24px`), so a bullet always lands on a dot. A dot is an empty row; a bullet is a row with something in it.
-- **Spacing steps by 8:** 4 · 8 · 16 · 24 · 32 · 48 · 72 · 96 · 120. Page sections are about 200 apart on desktop, 120 on mobile.
-- **Page:** 1360px max content width, 20 to 40px gutters, fields full-bleed.
+- **Spacing steps by 8:** 4 · 8 · 16 · 24 · 32 · 48 · 72 · 96 · 120. Page tiles are 8 apart.
+- **Page:** tiles up to 1720px wide, 20 to 40px inside each, fields full-bleed.
 - **Corners:** 6 for small UI (kbd, chips, inputs), 12 to 14 for cards and screenshot frames, fully round for buttons and pills. App icon: superellipse.
 - **Lines:** 1px `--hair` rings instead of borders. No drop shadows except screenshot frames: `0 0 0 1px var(--hair), 0 30px 60px -30px rgb(37 23 13 / .25)`.
 
@@ -132,7 +134,7 @@ Contrast ratios are against `--paper` (or the field, for field tokens). OKLCH so
 3. **The dot-grid page.** The 24px dot grid on the field (20% ink), and at 12% on quiet paper panels. Never behind running text.
 4. **Copy as outlines.** Taglines, feature lists and diagram details are set as real outlines with the app's row, indent and guide. Page sections are blocks too: an 8px bullet beside each section title and a 1px guide line down the section's left edge.
 5. **The sequence number.** `Nº 0194` in Commit Mono in a ruled counter: the seqno repo's real commit count. It rolls only when the number changed since your last visit.
-6. **Grain.** Soft, still grain, like ink on rough paper. On the big wordmark, the link preview, the page's giant notation, and where a field meets the page.
+6. **Grain.** Soft, still grain, like ink on rough paper. On the big wordmark, the link preview, the log's number, and the closing field's top edge.
 
 ## Iconography
 
@@ -161,7 +163,7 @@ export const fade = { duration: 0.16, ease: [0.23, 1, 0.32, 1] } as const // col
 In stiffness and damping (mass 1): fast 685 / 52.4, base 224 / 25.4, slow 76 / 13.1. Wrap the app in `<MotionConfig reducedMotion="user">`.
 
 - Buttons scale to 0.97 on press with `spring.fast`. Links fade color with `fade`.
-- Text and pictures in page sections don't fade in on scroll. The log replays its edits once when it comes into view, and stops at the first touch.
+- Text and pictures in page sections don't fade in on scroll. The log replays its first edits once when it comes into view, and stops at the first touch.
 
 ### The hero: scattered thoughts settle into outlines
 
@@ -218,15 +220,14 @@ Diagrams are outlines with wires. Bullets are the nodes (12px for steps, 7px for
 
 ## Page grammar
 
-The hero's parts carry the whole page. Under the hero:
+The hero stands alone and ends on a clean edge. Under it, the page is a wall of tiles, after [Rex](https://www.superlogical.com/rex):
 
-1. **The field runs on.** One big line, the buttons and the live app, which straddles the field's grainy edge.
-2. **Each section shows the thing it's about.** The outline section is an outline you can edit. The log section numbers those same edits, and scrubbing it sends bullets swimming in and out of place. The roadmap's bullets sit in their rows, sway beside them or swim loose, by how done the work is.
-3. **The notation is the graphic.** `[[ ]]`, `{{query}}` and the edit number are set as big as the wordmark, in its grain. No icons or illustrations.
-4. **One flipped field.** The log is ink with apricot type by day, and apricot with ink type by night. Only there.
-5. **Type:** section titles are Display 700, `clamp(40px, 6.6vw, 96px)`, −0.045em.
-
-App pictures are real captures (`tools/e2e/design/site/`), never drawn mockups.
+1. **Tiles:** 12 columns, 8px apart, 16px corners, `--sunk` by default. Every feature lives in one.
+2. **Big interface, quiet words.** The app is cropped close, runs off an edge, and never has a control or a word cut in half. The words are 23/31 Display 500, the first sentence in ink and the rest in ink-2.
+3. **Two loud tiles.** The log is ink by day and apricot by night. Queries are apricot by day and a lighter dusk by night.
+4. **Cause and effect.** An action in one place shows its result in another: an edit in the log, a link in the page's references, a finished task in the query's answer.
+5. **The app is redrawn, not faked.** Interactive pages use the app's own type, colors and sizes (`apps/web/src/theme.css`) and only do what the app does. Themes, whiteboards and PDFs are real captures (`tools/e2e/design/site/gallery.ts`).
+6. **The closing field** builds on the hero: the roadmap's bullets sit in their rows, sway beside them or swim loose, by how done the work is.
 
 ## Files
 

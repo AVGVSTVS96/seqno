@@ -8,12 +8,13 @@ The page, in order:
 hero          label + live number, wordmark
 intro         one line, two buttons, the live app
 story         what it is, and why bassim made it
-outline       an outline you can edit
-log           those edits, numbered
-links         [[ ]]
-queries       {{query}}
-marketplace   one page in five themes, the plugins tried so far
+log           a page you can edit, its edits numbered
+local         no server, beside your markdown, two devices
+links         link a page, and it links back
+queries       ask your notes a question
+marketplace   one page in five themes, the plugins that work so far
 rest          whiteboards, PDFs
+more          eight things in a line each
 roadmap       now / next / later
 footer
 ```
@@ -99,69 +100,37 @@ On an iPhone or iPad, swap it for:
 
 _(The app itself doesn't warn Safari and Firefox yet, so the site has to.)_
 
-## Intro
+## Tiles
 
-> A local-first outliner, rebuilt to be minimal, solid and clean.
+_(The first sentence is in ink, the rest is muted. The words inside the redrawn app pages are in the components.)_
 
-Beside the buttons:
+> **A local-first outliner, rebuilt to be minimal, solid and clean.** It’s early, so keep your real notes where they are for now.
 
-> It’s early, so keep your real notes where they are for now. Runs in Chrome and Edge.
+> **Looks and feels like Logseq, and opens your Logseq graphs.**
 
-_(Safari, Firefox and iOS get the lines above instead.)_
+> A couple of years ago I watched my favorite note-taking app get worse and worse, so I decided to rebuild it on a stack of really nice technologies. The goal is to keep it as minimal as possible while making it as solid and clean as I can. _(Bassim's words, signed.)_
 
-## Story
+> **Every page is an outline, and every edit gets a number.** Go on, change this one. seqno writes each edit to a log on your device and builds the page from it. That’s the name: seqno, short for sequence number.
 
-### Looks and feels like Logseq, and opens your Logseq graphs.
+> **There’s no seqno server.** No account either. Your notes stay on your device.
 
-_(Bassim's words from the README, signed.)_
+> **The log sits beside your markdown.** A few small files, next to your Logseq pages.
 
-> A couple of years ago I watched my favorite note-taking app get worse and worse, so I decided to rebuild it on a stack of really nice technologies. The goal is to keep it as minimal as possible while making it as solid and clean as I can.
+> **Two devices, one page.** Built to merge without conflicts. A test on two Macs is next.
 
-## Outline
+> **Link a page as you type.** Two brackets and a couple of letters. Pick one above.
 
-### Every page is an outline.
+> **The page links back by itself.** Every block that points to it is there, and so are the ones that only mention it.
 
-> This one too. Go on, change it.
+> **Ask your notes a question.** Write tasks wherever they come up. A query finds them all, and its answer changes as soon as they do. _(Then the questions, each with the query behind it, and "Logseq’s simple queries work as they are.")_
 
-_(The blocks explain themselves, and each does what it says. The words are in `apps/site/src/notes/log.ts`.)_
+> **Bring your theme.** Logseq themes install from the marketplace and run unchanged.
 
-## Log
+> **And your plugins.** These all work so far. _(Only ones `docs/roadmap.md` lists as proven.)_
 
-### Every edit gets a number.
+> **Whiteboards.** Draw, connect, and drop in live pages.
 
-> These are the edits to the outline above, yours included. seqno keeps every edit in a log on your device and builds your pages from it. That’s the name: seqno, short for sequence number.
-
-> There’s no seqno server. Open a folder of Logseq markdown and the log is a set of small files beside it, built so edits from two devices merge without conflicts.
-
-## Links
-
-### Links go both ways.
-
-> Type `[[` to link any page.
-
-> That page shows every block that links back, even the ones that only mention it.
-
-## Queries
-
-### Queries stay live.
-
-> Logseq’s simple queries run unchanged, and their results update as you type.
-
-## Marketplace
-
-### Logseq’s themes and plugins run here, unchanged.
-
-> Plugins tried so far
-
-_(Only the ones `docs/roadmap.md` lists as proven.)_
-
-## Whiteboards
-
-> Draw, connect, and set live pages down on the board.
-
-## PDFs
-
-> Highlight a passage and it becomes a block.
+> **PDFs.** Highlight a passage and it becomes a block.
 
 ## Roadmap
 

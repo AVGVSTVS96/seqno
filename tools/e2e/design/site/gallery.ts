@@ -5,9 +5,8 @@ import { chromium } from "@playwright/test"
 import type { Locator, Page } from "@playwright/test"
 import { seedOpfs } from "../../src/opfs.ts"
 import { serveMarketplace, useTheme as pickTheme } from "../../src/plugins.ts"
-import { openDemo } from "../../src/test.ts"
 import { drag, newBoard, rename } from "../../src/whiteboard.ts"
-import { editBlock, openSeqno } from "../seqno.ts"
+import { openSeqno } from "../seqno.ts"
 import { materializeShowcase } from "../showcase.ts"
 import { encode } from "./encode.ts"
 
@@ -61,7 +60,8 @@ const save = async (page: Page, name: string) => {
   await page.addStyleTag({ content: 'button[aria-label="Help"] { visibility: hidden }' })
   await page.waitForFunction(() => [...document.images].every((image) => image.complete))
   await page.screenshot({ path: png, animations: "disabled" })
-  encode(png, name, [size.width / 2, size.width, size.width * 2])
+  const width = page.viewportSize()?.width ?? size.width
+  encode(png, name, [width / 2, width, width * 2])
   await page.context().close()
   console.log(name)
 }
@@ -75,15 +75,20 @@ const looks = [
 ] as const
 
 const themed = async (look: (typeof looks)[number]) => {
-  const page = await open(look.mode, true)
-  await openDemo(page)
+  const page = await open(look.mode, true, { width: 1080, height: 675 })
+  const graph = await materializeShowcase(new Date())
+  await cp(join(import.meta.dirname, "theme-page.md"), join(graph, "pages", "Cold frame.md"))
+  await seedOpfs(page, graph, ["graphs", "demo"])
+  await rm(graph, { recursive: true })
+  await openSeqno(page, "/")
 
   if ("plugin" in look) {
     await pickTheme(page, look.plugin, look.theme)
   }
 
-  await page.goto("/page/tomatoes")
-  await page.getByRole("treeitem").filter({ hasText: "San Marzano" }).first().waitFor()
+  await page.goto("/page/cold%20frame")
+  await page.getByRole("treeitem").filter({ hasText: "Hinge the old window" }).first().waitFor()
+  await page.waitForTimeout(800)
   await save(page, look.name)
 }
 
@@ -205,43 +210,14 @@ const paper = async (theme: string) => {
   await save(page, `paper-${theme}`)
 }
 
-const crop = async (page: Page, name: string, top: number, bottom: number) => {
-  const width = page.viewportSize()?.width ?? 0
-  const png = join(scratch, `${name}.png`)
-  await page.screenshot({
-    path: png,
-    animations: "disabled",
-    clip: { x: 0, y: top, width, height: Math.round(bottom - top) },
-  })
-  encode(png, name, [width, width * 2])
-  console.log(name, width, Math.round(bottom - top))
-}
-
-const links = async (theme: string) => {
-  const page = await open(theme, false, { width: 600, height: 1400 })
+const phoneShowcase = async (theme: string) => {
+  const page = await open(theme, false, { width: 400, height: 600 })
   const graph = await materializeShowcase(new Date())
   await seedOpfs(page, graph, ["graphs", "demo"])
   await rm(graph, { recursive: true })
-  await openSeqno(page, "/")
-  await page.addStyleTag({ content: 'button[aria-label="Help"] { visibility: hidden }' })
-  await editBlock(page, "The seedlings have their first true leaves")
-  await page.keyboard.type(" [[Gar")
-  const options = page.getByRole("listbox")
-  await options.getByRole("option").first().waitFor()
-  const row = await page.getByText("Morning check in the").first().boundingBox()
-  const top = Math.round((row?.y ?? 0) - 24)
-  await crop(page, `typing-${theme}`, top, top + 288)
-  await page.keyboard.press("Escape")
-  await page.keyboard.press("Escape")
-  await openSeqno(page, "/page/garden%20plan")
-  await page.addStyleTag({ content: 'button[aria-label="Help"] { visibility: hidden }' })
-  const references = page.locator(".seqno-page-references").first()
-  await references.waitFor()
+  await openSeqno(page, "/page/showcase")
   await page.waitForTimeout(800)
-  const box = await references.boundingBox()
-  const from = Math.round((box?.y ?? 0) - 16)
-  await crop(page, `references-${theme}`, from, from + 432)
-  await page.context().close()
+  await save(page, `showcase-phone-${theme}`)
 }
 
 const modes = ["light", "dark"] as const
@@ -250,8 +226,8 @@ const jobs = {
   themes: looks.map((look) => async () => {
     await themed(look)
   }),
-  links: modes.map((mode) => async () => {
-    await links(mode)
+  phone: modes.map((mode) => async () => {
+    await phoneShowcase(mode)
   }),
   board: modes.map((mode) => async () => {
     await board(mode)

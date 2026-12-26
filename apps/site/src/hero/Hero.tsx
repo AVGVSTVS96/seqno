@@ -70,7 +70,7 @@ function start(hero: HTMLElement | null) {
 
 export function Hero() {
   return (
-    <header className="hero" ref={start}>
+    <header className="hero field" ref={start}>
       <canvas aria-hidden="true" />
       <div className="bar" data-avoid>
         <span className="lockup" />

@@ -3,11 +3,11 @@ import { Shot } from "./Media.tsx"
 import { vars } from "./vars.ts"
 
 const looks = [
-  { name: "theme-seqno", title: "seqno", by: "as it comes" },
-  { name: "theme-mocha", title: "Catppuccin Mocha", by: "catppuccin" },
-  { name: "theme-atlas", title: "Atlas Theme", by: "sethfair" },
-  { name: "theme-dev", title: "Dev theme", by: "pengx17" },
-  { name: "theme-laurel", title: "Laurel theme", by: "pengx17" },
+  { name: "theme-seqno", title: "seqno" },
+  { name: "theme-mocha", title: "Catppuccin" },
+  { name: "theme-atlas", title: "Atlas" },
+  { name: "theme-dev", title: "Dev" },
+  { name: "theme-laurel", title: "Laurel" },
 ] as const
 
 const narrow = 7
@@ -59,17 +59,17 @@ export function Themes() {
             <div className="look">
               <Shot
                 name={name}
-                alt={`The Tomatoes page in ${title === "seqno" ? "seqno’s own look" : title}`}
-                width={1280}
-                height={800}
-                sizes="(min-width: 1440px) 1360px, 100vw"
+                alt={`A page about a cold frame in ${title === "seqno" ? "seqno’s own look" : title}`}
+                width={1080}
+                height={675}
+                sizes="(min-width: 900px) 64vw, 180vw"
               />
             </div>
           </div>
         ))}
       </div>
       <ul className="looks">
-        {looks.map(({ name, title, by }, i) => (
+        {looks.map(({ name, title }, i) => (
           <li key={name}>
             <button
               type="button"
@@ -79,7 +79,6 @@ export function Themes() {
               }}
             >
               {title}
-              <span>{by}</span>
             </button>
           </li>
         ))}

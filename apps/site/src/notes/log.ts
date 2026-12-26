@@ -21,17 +21,17 @@ interface Notes {
 const DEEPEST = 4
 
 const written = [
-  [0, "Everything here is a block. Click one and type."],
-  [1, "Enter starts the next one."],
-  [1, "Tab tucks a block under the one above it, and Shift Tab brings it back out."],
-  [0, "Fold away what you’re done with."],
-  [1, "It’s all still in here, waiting."],
-  [0, "Drag a bullet and its whole branch comes along."],
-  [1, "This one would come too."],
+  [0, "This page is live. Click a line and type."],
+  [1, "Enter starts the next block"],
+  [1, "Tab tucks it under the one above, Shift Tab brings it back"],
+  [0, "Fold away what you’re done with"],
+  [1, "It’s all still in here, waiting"],
+  [0, "Drag a bullet and its branch comes along"],
+  [1, "This one would come too"],
 ] as const
 
 const quote = (text: string) => {
-  const short = text.length > 34 ? `${text.slice(0, 33).replace(/[\s.,]+\S*$/u, "")}…` : text
+  const short = text.length > 26 ? `${text.slice(0, 25).replace(/[\s.,]+\S*$/u, "")}…` : text
 
   return short === "" ? "an empty block" : `“${short}”`
 }
@@ -145,7 +145,7 @@ export const notes = {
   },
 
   seek: (at: number) => {
-    const clamped = Math.min(current.log.length, Math.max(0, at))
+    const clamped = Math.min(current.log.length, Math.max(1, at))
 
     if (clamped !== current.at) {
       set({ ...current, at: clamped })

@@ -7,7 +7,7 @@
     "test": "../../scripts/turn playwright test",
     "typecheck": "tsc --noEmit",
     "design": "node design/capture.ts",
-    "site:capture": "node design/site/capture.ts",
+    "site:gallery": "node design/site/gallery.ts",
     "site:media": "node design/site/media.ts",
     "site:shots": "node design/site/shots.ts"
   },

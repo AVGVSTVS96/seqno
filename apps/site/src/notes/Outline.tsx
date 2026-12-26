@@ -9,7 +9,7 @@ import type { Block } from "./log.ts"
 const rowsIn = (list: Element) => [...list.querySelectorAll<HTMLElement>(".block")]
 const idOf = (row: HTMLElement) => Number(row.dataset.id)
 
-function change<A>(list: Element, edit: () => A) {
+export function change<A>(list: Element, edit: () => A) {
   const before = new Map(rowsIn(list).map((row) => [idOf(row), row.getBoundingClientRect()]))
   const result = flushSync(edit)
 
@@ -138,6 +138,11 @@ function grab(event: ReactPointerEvent<HTMLElement>, id: number) {
   const moving = new Set(branch(blocks, id).map((block) => block.id))
   const rows = rowsIn(list)
   const held = rows.filter((row) => moving.has(idOf(row)))
+
+  for (const gliding of held.flatMap((row) => row.getAnimations())) {
+    gliding.finish()
+  }
+
   const others = rows.filter((row) => !moving.has(idOf(row)))
   const shown = visible(blocks)
 
@@ -146,7 +151,7 @@ function grab(event: ReactPointerEvent<HTMLElement>, id: number) {
 
   const start = { x: event.clientX, y: event.clientY, scroll: scrollY }
   const origin = blocks.find((block) => block.id === id)?.depth ?? 0
-  const step = Number(getComputedStyle(list).getPropertyValue("--cols"))
+  const step = Number(getComputedStyle(list).getPropertyValue("--step").replace("px", ""))
   let target: { before: number | null; depth: number } | null = null
 
   const onMove = (move: PointerEvent) => {
@@ -289,21 +294,28 @@ function Row({ block, parent }: { readonly block: Block; readonly parent: boolea
 }
 
 export function Outline() {
-  const { log } = useSyncExternalStore(notes.subscribe, notes.get, notes.initial)
-  const blocks = log.at(-1)?.blocks ?? []
+  const { log, at } = useSyncExternalStore(notes.subscribe, notes.get, notes.initial)
+  const blocks = log[at - 1]?.blocks ?? []
 
   return (
-    <div className="outline">
+    <div
+      className="outline"
+      onPointerDownCapture={(event) => {
+        const list = event.currentTarget
+
+        if (at < log.length) {
+          change(list, () => {
+            notes.seek(log.length)
+          })
+        }
+      }}
+    >
       <ul>
         {visible(blocks).map((block) => (
           <Row key={block.id} block={block} parent={hasChildren(blocks, block.id)} />
         ))}
       </ul>
       <span className="drop" aria-hidden="true" />
-      <a className="last" href="#log">
-        <b>nº {log.length}</b>
-        <span>{log.at(-1)?.what}</span>
-      </a>
     </div>
   )
 }
