@@ -82,6 +82,38 @@ export function Picture({ name, alt, width, height, sizes, className, phone }: P
   )
 }
 
+const shotSet = (name: string, ext: string) =>
+  Object.entries(files)
+    .flatMap(([path, url]) => {
+      const width = new RegExp(`/${name}-(\\d+)\\.${ext}$`, "u").exec(path)?.[1]
+
+      return width === undefined ? [] : [`${url} ${width}w`]
+    })
+    .join(", ")
+
+export function Shot({
+  name,
+  alt,
+  width,
+  height,
+  sizes,
+}: Omit<PictureProps, "className" | "phone">) {
+  return (
+    <picture>
+      <source type="image/avif" srcSet={shotSet(name, "avif")} sizes={sizes} />
+      <img
+        srcSet={shotSet(name, "webp")}
+        sizes={sizes}
+        alt={alt}
+        width={width}
+        height={height}
+        loading="lazy"
+        decoding="async"
+      />
+    </picture>
+  )
+}
+
 function playInView(video: HTMLVideoElement | null) {
   if (!video || reduced()) {
     return
@@ -98,8 +130,6 @@ function playInView(video: HTMLVideoElement | null) {
     },
     { amount: 0.6 },
   )
-
-  video.addEventListener("ended", stop, { once: true })
 
   return stop
 }

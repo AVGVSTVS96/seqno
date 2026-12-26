@@ -1,5 +1,5 @@
 import { Odometer } from "../Odometer.tsx"
-import { run } from "./school.ts"
+import { colorsOf, createSchool, run } from "./school.ts"
 import type { Box } from "./school.ts"
 
 const pad = 12
@@ -17,18 +17,6 @@ function avoidRects(hero: HTMLElement): Box[] {
       h: r.height + pad * 2,
     }
   })
-}
-
-function colorsOf(hero: HTMLElement) {
-  const style = getComputedStyle(hero)
-  const read = (name: string) => style.getPropertyValue(name).trim()
-
-  return {
-    field: read("--field"),
-    bullet: read("--bullet"),
-    ink: read("--field-ink"),
-    line: Number(read("--line-opacity")),
-  }
 }
 
 const smooth = (x: number) => x * x * (3 - 2 * x)
@@ -53,9 +41,13 @@ function start(hero: HTMLElement | null) {
       return
     }
 
-    stop = run(canvas, hero, {
+    const school = createSchool(canvas)
+
+    const swim = run(canvas, hero, school, {
       still,
-      avoid: () => avoidRects(hero),
+      build: (first) => {
+        school.build(avoidRects(hero), first && !still)
+      },
       colors: () => colorsOf(hero),
       onFrame(order) {
         const focus = smooth(Math.min(1, Math.max(0, (order - 0.25) / 0.45)))
@@ -63,6 +55,8 @@ function start(hero: HTMLElement | null) {
         crisp.style.opacity = String(focus)
       },
     })
+
+    stop = swim.stop
     hero.dataset.live = ""
   }
 
@@ -76,7 +70,7 @@ function start(hero: HTMLElement | null) {
 
 export function Hero() {
   return (
-    <header className="hero field" ref={start}>
+    <header className="hero" ref={start}>
       <canvas aria-hidden="true" />
       <div className="bar" data-avoid>
         <span className="lockup" />
@@ -97,11 +91,11 @@ export function Hero() {
           Inspired by Buzz and Logseq
         </button>
         <p className="credit-note" id="credit-note">
-          I fell for <a href="https://logseq.com">Logseq</a>&apos;s design from the start:
-          beautiful, and built on writing one block after another. seqno is me trying to give that a
-          strong, solid home. And the first time I opened <a href="https://buzz.xyz">Buzz</a>, I sat
-          there in pure delight, chasing its bees around with my cursor. This hero is my thank-you
-          to it. I hope all of it reads as flattery more than imitation.
+          I fell for <a href="https://logseq.com">Logseq</a>’s design from the start: beautiful, and
+          built on writing one block after another. seqno is me trying to give that a strong, solid
+          home. And the first time I opened <a href="https://buzz.xyz">Buzz</a>, I sat there in pure
+          delight, chasing its bees around with my cursor. This hero is my thank-you to it. I hope
+          all of it reads as flattery more than imitation.
           <span>bassim</span>
         </p>
       </aside>

@@ -1,168 +1,14 @@
-import type { ReactNode } from "react"
 import { Actions } from "./Actions.tsx"
-import { Folder } from "./Folder.tsx"
 import { repo } from "./github.ts"
 import { Hero } from "./hero/Hero.tsx"
 import { live } from "./live.ts"
 import { Loop, Picture } from "./Media.tsx"
-import { reveal } from "./reveal.ts"
+import { Log } from "./notes/Log.tsx"
+import { Outline } from "./notes/Outline.tsx"
+import { Roadmap } from "./Roadmap.tsx"
+import { Themes } from "./Themes.tsx"
 
 const bassim = "https://github.com/AVGVSTVS96"
-
-const plate =
-  "(min-width: 1200px) 600px, (min-width: 760px) calc(100vw - 376px), calc(100vw - 48px)"
-
-interface Note {
-  readonly text: string
-  readonly at?: readonly [x: number, y: number]
-  readonly phone?: readonly [x: number, y: number]
-}
-
-interface Plate {
-  readonly media: ReactNode
-  readonly notes: readonly Note[]
-  readonly fade?: "right" | "bottom"
-  readonly view?: number
-}
-
-const captured = 760
-
-interface Feature {
-  readonly title: string
-  readonly text: ReactNode
-  readonly next?: string
-  readonly plates: readonly Plate[]
-}
-
-const features: readonly Feature[] = [
-  {
-    title: "Every page is an outline.",
-    text: "Indent, drag, fold or zoom into any block, and start each day on a fresh journal page.",
-    plates: [
-      {
-        media: (
-          <Loop
-            name="outline"
-            phone={[400, 560]}
-            alt="Blocks being indented, moved and folded on a seqno page"
-            width={1200}
-            height={840}
-            sizes={plate}
-          />
-        ),
-        notes: [
-          { at: [8.5, 56], phone: [20, 55], text: "Tab and Shift-Tab move a block in and out." },
-          {
-            at: [5, 79],
-            phone: [14.5, 83.5],
-            text: "A folded block keeps its children under the ring.",
-          },
-          {
-            at: [73, 73.5],
-            phone: [88, 70],
-            text: "Five levels deep, each with its own guide line.",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    title: "Links go both ways.",
-    text: (
-      <>
-        Type <code>[[</code> to link any page, and that page shows every block that links back, even
-        the ones that only mention it.
-      </>
-    ),
-    plates: [
-      {
-        media: (
-          <Picture
-            name="typing"
-            phone={[400, 245]}
-            alt="Linking a page while typing"
-            width={1200}
-            height={408}
-            sizes={plate}
-          />
-        ),
-        notes: [
-          {
-            at: [72.5, 10],
-            phone: [67, 19.4],
-            text: "A link shows the page name, its brackets dimmed.",
-          },
-          { at: [88, 55], phone: [54, 62], text: "Typing [[ opens a search over every page." },
-        ],
-        fade: "right",
-        view: 600,
-      },
-      {
-        media: (
-          <Picture
-            name="references"
-            phone={[400, 474]}
-            alt="The page's references in the sidebar"
-            width={1128}
-            height={808}
-            sizes={plate}
-          />
-        ),
-        notes: [
-          {
-            at: [28, 14.5],
-            phone: [45, 12.8],
-            text: "Every block that links here, under the page it's on.",
-          },
-          {
-            at: [34, 95.5],
-            phone: [50, 97],
-            text: "And the blocks that only mention it, folded away.",
-          },
-        ],
-        view: 600,
-      },
-    ],
-  },
-  {
-    title: "Queries stay live.",
-    text: "Logseq's simple queries run unchanged, and their results update as you type.",
-    plates: [
-      {
-        media: (
-          <Loop
-            name="queries"
-            phone={[400, 720]}
-            alt="A query block listing tasks, updating as one changes"
-            width={1200}
-            height={840}
-            sizes={plate}
-          />
-        ),
-        notes: [
-          { at: [26, 38.4], phone: [46.5, 26.5], text: "A Logseq query, run as written." },
-          { at: [84, 38.4], phone: [72, 26.5], text: "The results update as you type." },
-        ],
-        fade: "bottom",
-      },
-    ],
-  },
-  {
-    title: "Your notes stay on your device.",
-    text: "There's no seqno server, and every edit goes into a log built to merge across devices without conflicts.",
-    next: "Two Macs, one graph, through iCloud Drive.",
-    plates: [
-      {
-        media: <Folder />,
-        notes: [
-          {
-            text: "Each file is named by the number of the first edit in it. That number is the name: seqno, sequence number.",
-          },
-        ],
-      },
-    ],
-  },
-]
 
 const stack = [
   ["TypeScript 7", "https://www.typescriptlang.org"],
@@ -174,46 +20,41 @@ const stack = [
   ["Vite 8", "https://vite.dev"],
 ] as const
 
-const roadmap = [
-  ["now", "The web app in Chrome and Edge, plus a desktop build you can run from source."],
-  ["next", "Faster imports for large graphs and sync testing on two Macs."],
-  ["later", "iOS with iCloud Drive and desktop installers."],
+const plugins = [
+  "Journals calendar",
+  "Word count",
+  "Markdown Table Editor",
+  "Pomodoro timer",
+  "Random Note",
+  "Markmap",
+  "Merge Pages",
+  "Quick Capture",
+  "Log-Stats",
+  "Hypothesis",
+  "Assets plus",
+  "PDF Translator",
+  "Fenced code plus",
+  "Display Math",
+  "Extensions plus",
 ] as const
-
-function Margin({ no, title, id }: { no: string; title: string; id?: string }) {
-  return (
-    <div className="margin" ref={reveal}>
-      <span className="no">nº {no}</span>
-      <h2 className="sect" id={id}>
-        {title}
-      </h2>
-    </div>
-  )
-}
 
 function Intro() {
   return (
-    <section className="row">
-      <Margin no="01" title="The app" />
-      <div className="body">
-        <p className="lede" ref={reveal}>
-          A local-first outliner, rebuilt to be minimal, solid and clean.{" "}
-          <span>It&apos;s early, so keep your real notes where they are for now.</span>
+    <section className="wrap intro">
+      <p className="h">A local-first outliner, rebuilt to be minimal, solid and clean.</p>
+      <div className="actions">
+        <Actions />
+        <p className="browser">
+          <span data-for="chromium">
+            It’s early, so keep your real notes where they are for now. Runs in Chrome and Edge.
+          </span>
+          <span data-for="other">
+            seqno runs in Chrome and Edge for now. Open this page in one of them to try it.
+          </span>
+          <span data-for="ios">
+            Try it on a computer for now, in Chrome or Edge. The iOS app comes later.
+          </span>
         </p>
-        <div className="actions" ref={reveal}>
-          <Actions />
-          <p className="browser">
-            <span data-for="chromium">
-              Runs in Chrome and Edge. Your notes never leave your device.
-            </span>
-            <span data-for="other">
-              seqno runs in Chrome and Edge for now. Open this page in one of them to try it.
-            </span>
-            <span data-for="ios">
-              Try it on a computer for now, in Chrome or Edge. The iOS app comes later.
-            </span>
-          </p>
-        </div>
       </div>
     </section>
   )
@@ -221,7 +62,7 @@ function Intro() {
 
 function Showcase() {
   return (
-    <figure className="showcase" ref={live}>
+    <figure className="showcase wrap" ref={live}>
       <div className="slot">
         <div className="window">
           <div className="chrome">
@@ -250,115 +91,183 @@ function Showcase() {
           </div>
         </div>
       </div>
-      <figcaption ref={reveal}>
-        Looks and feels like Logseq, and opens your Logseq graphs.
-      </figcaption>
     </figure>
   )
 }
 
-function Note() {
+function Story() {
   return (
-    <section className="row note" aria-label="A note from bassim">
-      <div className="margin" ref={reveal}>
-        <span className="dash" aria-hidden="true">
-          —{" "}
-        </span>
-        <a className="sign" href={bassim}>
-          bassim
-        </a>
+    <section className="story wrap" aria-label="A note from bassim">
+      <h2 className="h">Looks and feels like Logseq, and opens your Logseq graphs.</h2>
+      <div>
+        <p>
+          A couple of years ago I watched my favorite note-taking app get worse and worse, so I
+          decided to rebuild it on a stack of really nice technologies. The goal is to keep it as
+          minimal as possible while making it as solid and clean as I can.
+        </p>
+        <p>
+          <a href={bassim}>bassim</a>
+        </p>
       </div>
-      <p className="body" ref={reveal}>
-        A couple of years ago I watched my favorite note-taking app get worse and worse, so I
-        decided to rebuild it on a stack of really nice technologies. The goal is to keep it as
-        minimal as possible while making it as solid and clean as I can.
-      </p>
     </section>
   )
 }
 
-const percent = (value: number) => `${String(value)}%`
-
-type Vars = Readonly<Record<`--${string}`, string>>
-
-const sized = (scale: number): Vars => ({ "--view": percent(scale * 100) })
-
-function place({ at, phone = at }: Note) {
-  const style: Record<string, string> = {}
-
-  if (at && phone) {
-    style["--x"] = percent(at[0])
-    style["--y"] = percent(at[1])
-    style["--phone-x"] = percent(phone[0])
-    style["--phone-y"] = percent(phone[1])
-  }
-
-  return style
-}
-
-function Mark({ n, note }: { n: number; note?: Note }) {
+function Pages() {
   return (
-    <span className="mark" aria-hidden="true" style={note && place(note)}>
-      {n}
-    </span>
-  )
-}
-
-function Figure({ plates }: { plates: readonly Plate[] }) {
-  return plates.map(({ media, notes, fade, view = captured }, i) => {
-    const from = plates.slice(0, i).reduce((sum, before) => sum + before.notes.length, 1)
-
-    return (
-      <div className="fig" key={from}>
-        <div className="plate" data-fade={fade} style={sized(view / captured)}>
-          {media}
-          {notes.map((note, j) => note.at && <Mark key={note.text} n={from + j} note={note} />)}
-        </div>
-        <ol className="notes" ref={reveal}>
-          {notes.map(({ text }, j) => (
-            <li key={text}>
-              <Mark n={from + j} />
-              {text}
-            </li>
-          ))}
-        </ol>
+    <section className="pages wrap" aria-labelledby="pages">
+      <div className="head">
+        <h2 className="h" id="pages">
+          Every page is an outline.
+        </h2>
+        <p>This one too. Go on, change it.</p>
       </div>
-    )
-  })
-}
-
-function Features() {
-  return (
-    <>
-      <section className="row head" aria-labelledby="does">
-        <Margin no="02" title="What it does" id="does" />
-      </section>
-      {features.map(({ title, text, next, plates }, i) => (
-        <section className="row item" key={title}>
-          <div className="margin" ref={reveal}>
-            <span className="no">02.{i + 1}</span>
-            <h3>{title}</h3>
-            <p>{text}</p>
-            {next !== undefined && (
-              <p className="later">
-                <span className="tag">next</span> {next}
-              </p>
-            )}
-          </div>
-          <div className="body">
-            <Figure plates={plates} />
-          </div>
-        </section>
-      ))}
-    </>
+      <Outline />
+    </section>
   )
 }
 
-function BuiltWith() {
+function Links() {
   return (
-    <section className="row built" aria-labelledby="built">
-      <Margin no="03" title="Built with" id="built" />
-      <p className="body" ref={reveal}>
+    <section className="links wrap" aria-labelledby="links">
+      <div className="brackets">
+        <span className="grain" aria-hidden="true">
+          [[
+        </span>
+        <h2 className="h" id="links">
+          Links go both ways.
+        </h2>
+        <span className="grain" aria-hidden="true">
+          ]]
+        </span>
+      </div>
+      <div className="pair">
+        <figure>
+          <div className="plate">
+            <Picture
+              name="typing"
+              phone={[400, 245]}
+              alt="Typing two brackets and Gar in a block opens a list with the Garden Plan page"
+              width={600}
+              height={288}
+              sizes="(min-width: 900px) 48vw, 100vw"
+            />
+          </div>
+          <figcaption>
+            Type <code>[[</code> to link any page.
+          </figcaption>
+        </figure>
+        <figure>
+          <div className="plate">
+            <Picture
+              name="references"
+              phone={[400, 474]}
+              alt="The Garden Plan page listing the blocks that link to it"
+              width={600}
+              height={432}
+              sizes="(min-width: 900px) 48vw, 100vw"
+            />
+          </div>
+          <figcaption>
+            That page shows every block that links back, even the ones that only mention it.
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+  )
+}
+
+function Queries() {
+  return (
+    <section className="queries wrap" aria-labelledby="queries">
+      <p className="ask grain" aria-hidden="true">
+        <span>{"{{query "}</span>
+        <span>(task NOW </span>
+        <span>{"DOING)}}"}</span>
+      </p>
+      <div className="answer">
+        <div className="head">
+          <h2 className="h" id="queries">
+            Queries stay live.
+          </h2>
+          <p>Logseq’s simple queries run unchanged, and their results update as you type.</p>
+        </div>
+        <div className="plate">
+          <Loop
+            name="queries"
+            phone={[400, 720]}
+            alt="A query block listing tasks, updating as one changes"
+            width={1200}
+            height={840}
+            sizes="(min-width: 900px) 760px, 100vw"
+          />
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Marketplace() {
+  return (
+    <section className="marketplace wrap" aria-labelledby="marketplace">
+      <h2 className="h" id="marketplace">
+        Logseq’s themes and plugins run here, unchanged.
+      </h2>
+      <Themes />
+      <div className="tried">
+        <h3>Plugins tried so far</h3>
+        <ul>
+          {plugins.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  )
+}
+
+function Rest() {
+  return (
+    <section className="rest wrap" aria-label="Whiteboards and PDFs">
+      <figure>
+        <div className="plate">
+          <Picture
+            name="board"
+            alt="A whiteboard with garden beds, arrows and the Three Sisters page open on it"
+            width={1280}
+            height={800}
+            sizes="(min-width: 900px) 64vw, 100vw"
+          />
+        </div>
+        <figcaption>
+          <h2>Whiteboards</h2>
+          Draw, connect, and set live pages down on the board.
+        </figcaption>
+      </figure>
+      <figure>
+        <div className="plate">
+          <Picture
+            name="paper"
+            alt="A PDF with two highlighted passages, each listed as a block beside it"
+            width={1280}
+            height={800}
+            sizes="(min-width: 900px) 64vw, 100vw"
+          />
+        </div>
+        <figcaption>
+          <h2>PDFs</h2>
+          Highlight a passage and it becomes a block.
+        </figcaption>
+      </figure>
+    </section>
+  )
+}
+
+function Footer() {
+  return (
+    <footer className="footer wrap">
+      <p>
+        Built with{" "}
         {stack.map(([name, href], i) => (
           <span key={name}>
             <a href={href}>{name}</a>
@@ -366,69 +275,71 @@ function BuiltWith() {
           </span>
         ))}
       </p>
-    </section>
-  )
-}
-
-function Roadmap() {
-  return (
-    <section className="row roadmap" aria-labelledby="roadmap">
-      <Margin no="04" title="Roadmap" id="roadmap" />
-      <div className="body">
-        <ul className="stages">
-          {roadmap.map(([when, what]) => (
-            <li key={when} ref={reveal} className={when}>
-              <span className="when">{when}</span>
-              <span>{what}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="close" ref={reveal}>
-          <p>Trying it with a Logseq graph? Use a copy for now.</p>
-          <a className="more" href={`${repo}/blob/main/docs/roadmap.md`}>
-            Read the roadmap, known gaps and all
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M17 7 7 17M8 7h9v9" />
-            </svg>
-          </a>
-          <Actions />
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function Footer() {
-  return (
-    <footer className="footer">
-      <span>
-        <b>seqno</b> · MIT
-      </span>
-      <a href={repo}>github.com/AVGVSTVS96/seqno</a>
-      <span>
-        by <a href={bassim}>bassim</a>
-      </span>
-      <span>
-        Hero inspired by <a href="https://buzz.xyz">Buzz</a>
-      </span>
-      <span>Not affiliated with Logseq.</span>
+      <p>
+        <a href={repo}>seqno</a> is MIT licensed, by <a href={bassim}>bassim</a>. Hero inspired by{" "}
+        <a href="https://buzz.xyz">Buzz</a>. Not affiliated with Logseq.
+      </p>
     </footer>
+  )
+}
+
+interface GrainProps {
+  readonly id: string
+  readonly blur: number
+  readonly spread: number
+  readonly fine: number
+}
+
+function Grain({ id, blur, spread, fine }: GrainProps) {
+  return (
+    <filter id={id} x="-10%" y="-10%" width="120%" height="120%" colorInterpolationFilters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation={blur} result="soft" />
+      <feTurbulence
+        type="fractalNoise"
+        baseFrequency={fine}
+        numOctaves={3}
+        seed={4}
+        result="noise"
+      />
+      <feDisplacementMap
+        in="soft"
+        in2="noise"
+        scale={spread}
+        xChannelSelector="R"
+        yChannelSelector="G"
+      />
+      <feComponentTransfer>
+        <feFuncA type="linear" slope="1.8" intercept="-0.3" />
+      </feComponentTransfer>
+    </filter>
   )
 }
 
 export function App() {
   return (
     <>
-      <Hero />
-      <main className="page">
+      <svg className="filters" aria-hidden="true">
+        <Grain id="grain" blur={3.4} spread={13} fine={0.7} />
+        <Grain id="grain-fine" blur={1.3} spread={6} fine={0.95} />
+      </svg>
+      <div className="opening field">
+        <Hero />
         <Intro />
+      </div>
+      <main>
         <Showcase />
-        <Note />
-        <Features />
-        <BuiltWith />
-        <Roadmap />
+        <Story />
+        <Pages />
+        <Log />
+        <Links />
+        <Queries />
+        <Marketplace />
+        <Rest />
       </main>
-      <Footer />
+      <div className="closing field">
+        <Roadmap />
+        <Footer />
+      </div>
     </>
   )
 }

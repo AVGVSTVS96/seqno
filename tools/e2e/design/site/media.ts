@@ -21,7 +21,7 @@ for (const theme of ["light", "dark"]) {
   execFileSync("magick", [source, "-crop", geometry, "+repage", showcase])
   encode(showcase, `showcase-${theme}`, [800, 1440, 2256])
 
-  for (const loop of ["outline", "queries", "outline-phone", "queries-phone"]) {
+  for (const loop of ["queries", "queries-phone"]) {
     const video = join(media, `${loop}-${theme}.mp4`)
 
     if (!existsSync(video)) {

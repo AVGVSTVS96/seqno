@@ -2,19 +2,21 @@
 
 Final copy. Use it word for word. Text in `code` shows as code. Notes in _(italics)_ are for the designer, not the page. Anything tagged **next** or **later** isn't built yet and has to look it (muted, with a small mono tag).
 
-The page is buzz.xyz's hero on top of a cut-down Logseq 2021 homepage, in this order and nothing more:
+The page, in order:
 
 ```
-hero          label + live number, wordmark, two lines, two buttons
-screenshot    the app, with one caption                  (Logseq 2021: the hero screenshot)
-note          two sentences from bassim                  (Logseq 2021: "Why logseq?")
-features      four blocks, picture beside words          (Logseq 2021: the gif rows)
-built with    one line
-roadmap       now / next / later, one line of advice     (Logseq 2021: "Ready to dive in?")
+hero          label + live number, wordmark
+intro         one line, two buttons, the live app
+story         what it is, and why bassim made it
+outline       an outline you can edit
+log           those edits, numbered
+links         [[ ]]
+queries       {{query}}
+marketplace   one page in five themes, the plugins tried so far
+rest          whiteboards, PDFs
+roadmap       now / next / later
 footer
 ```
-
-About 280 words of page copy in total, counting the repeated buttons and the footer. If a section grows, cut words, not sections.
 
 ## Page
 
@@ -97,111 +99,86 @@ On an iPhone or iPad, swap it for:
 
 _(The app itself doesn't warn Safari and Firefox yet, so the site has to.)_
 
-## Screenshot
+## Intro
 
-_(The showcase screenshot, `showcase-light.png` or `showcase-dark.png` to match the visitor's system, large, in a window frame. This is Logseq 2021's big hero screenshot.)_
+> A local-first outliner, rebuilt to be minimal, solid and clean.
 
-Caption:
+Beside the buttons:
 
-> Looks and feels like Logseq, and opens your Logseq graphs.
+> It’s early, so keep your real notes where they are for now. Runs in Chrome and Edge.
 
-Alt text: A seqno page with properties, headings, links, tags and nested blocks
+_(Safari, Firefox and iOS get the lines above instead.)_
 
-## Note
+## Story
 
-_(Bassim's words from the README, unchanged. Set quietly: a narrow column, normal text size, signed. No heading. Keep Logseq out of this block; the caption above is enough.)_
+### Looks and feels like Logseq, and opens your Logseq graphs.
+
+_(Bassim's words from the README, signed.)_
 
 > A couple of years ago I watched my favorite note-taking app get worse and worse, so I decided to rebuild it on a stack of really nice technologies. The goal is to keep it as minimal as possible while making it as solid and clean as I can.
->
-> — bassim
 
-_(Link "bassim" to github.com/AVGVSTVS96.)_
-
-## Features
-
-_(Four rows set like margin notes: the words in the margin column, the picture beside them, with numbered marks keyed to short notes. Each row is one line and one sentence. Pictures are real screenshots or short silent loops of the real app, light and dark to match the visitor.)_
+## Outline
 
 ### Every page is an outline.
 
-Indent, drag, fold or zoom into any block, and start each day on a fresh journal page.
+> This one too. Go on, change it.
 
-_(Loop: the Structure section of the Showcase page. Tab, Shift+Tab, a drag, a fold, a zoom.)_
+_(The blocks explain themselves, and each does what it says. The words are in `apps/site/src/notes/log.ts`.)_
 
-Alt text: Blocks being indented, moved and folded on a seqno page
+## Log
+
+### Every edit gets a number.
+
+> These are the edits to the outline above, yours included. seqno keeps every edit in a log on your device and builds your pages from it. That’s the name: seqno, short for sequence number.
+
+> There’s no seqno server. Open a folder of Logseq markdown and the log is a set of small files beside it, built so edits from two devices merge without conflicts.
+
+## Links
 
 ### Links go both ways.
 
-Type `[[` to link any page, and that page shows every block that links back, even the ones that only mention it.
+> Type `[[` to link any page.
 
-_(`editing-dark.png` / `editing-light.png`: the `[[Gar` popup. Or a loop that ends on `sidebar-*.png`, the page and its references.)_
+> That page shows every block that links back, even the ones that only mention it.
 
-Alt text: Linking a page while typing, and the page's references in the sidebar
+## Queries
 
 ### Queries stay live.
 
-Logseq's simple queries run unchanged, and their results update as you type.
+> Logseq’s simple queries run unchanged, and their results update as you type.
 
-_(New capture needed: the Queries section of the Showcase page, `{{query (task NOW DOING)}}` and its results. A loop is better: mark a task DOING and watch it join the results. The design harness has a showcase-queries scene to start from.)_
+## Marketplace
 
-Alt text: A query block listing tasks, updating as one changes
+### Logseq’s themes and plugins run here, unchanged.
 
-### Your notes stay on your device.
+> Plugins tried so far
 
-There's no seqno server, and every edit goes into a log built to merge across devices without conflicts.
+_(Only the ones `docs/roadmap.md` lists as proven.)_
 
-**next** Two Macs, one graph, through iCloud Drive.
+## Whiteboards
 
-_(Not a screenshot. The graph folder in mono, with update files appearing as someone types. The numbers in the file names are the name of the app, so let them be seen.)_
+> Draw, connect, and set live pages down on the board.
 
-```
-my-graph/
-  journals/  pages/  logseq/  assets/
-  updates/web-3f9a1c07e2b/
-    ‹peer›-0.loro
-    ‹peer›-412.loro
-    ‹peer›-577.loro
-    ‹peer›-809.loro
-```
+## PDFs
 
-Alt text: A graph folder with Logseq's files and seqno's numbered edit files
-
-## Built with
-
-> Built with TypeScript 7, Effect 4, Loro, SQLite, React 19, CodeMirror 6 and Vite 8.
-
-_(One line, small. Each name links to its site: typescriptlang.org, effect.website, loro.dev, sqlite.org/wasm, react.dev, codemirror.net, vite.dev.)_
+> Highlight a passage and it becomes a block.
 
 ## Roadmap
 
-_(Mono label, then three rows. "now" in the text color; "next" and "later" muted.)_
-
-Label: ROADMAP
+### Some of it has settled. Some of it is still swimming.
 
 ```
 now     The web app, in Chrome and Edge.
-next    Safe for big, real graphs, with edits written back to Logseq markdown.
-later   iOS with iCloud Drive, and a desktop app.
+        Desktop test builds for macOS, Windows and Linux.
+next    Sync, tested on two Macs.
+        Signed desktop releases.
+later   iOS, with iCloud Drive.
 ```
 
-> Trying it with a Logseq graph? Use a copy for now.
-
-Link, small: **Read the roadmap, known gaps and all** _(github.com/AVGVSTVS96/seqno/blob/main/docs/roadmap.md)_
-
-Buttons again: **Try it in your browser** · **GitHub**
+> Trying it with a Logseq graph? Use a copy for now, and read the roadmap, known gaps and all.
 
 ## Footer
 
-- seqno · MIT
-- github.com/AVGVSTVS96/seqno
-- by [bassim](https://github.com/AVGVSTVS96)
-- Not affiliated with Logseq.
+> Built with TypeScript 7, Effect 4, Loro, SQLite, React 19, CodeMirror 6 and Vite 8.
 
-## Motion
-
-_(Short, so the site and the launch video move the same way. Match the brand's easing once `brand/` lands.)_
-
-- On load the hero builds once, top to bottom: the label, the wordmark, line one, line two, the buttons. Each part rises a few pixels and fades in. No loop, no parallax.
-- The live number rolls only when the real count changes.
-- Feature loops start when they scroll into view and play once. They don't autoplay offscreen.
-- The update files in the fourth feature appear one at a time, the way the vault writes them while someone types.
-- With reduced motion on, everything is simply there.
+> seqno is MIT licensed, by bassim. Hero inspired by Buzz. Not affiliated with Logseq.

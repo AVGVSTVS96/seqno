@@ -12,15 +12,27 @@ export interface Colors {
   readonly line: number
 }
 
-interface Bullet {
-  readonly hx: number
-  readonly hy: number
+export interface Slot {
+  readonly x: number
+  readonly y: number
   readonly row: number
-  readonly parent: number
   readonly depth: number
+  readonly parent: number
   readonly bar: number
-  readonly r: number
   readonly tone: "bullet" | "ink"
+  readonly hold?: number
+}
+
+interface Bullet {
+  hx: number
+  hy: number
+  row: number
+  parent: number
+  depth: number
+  bar: number
+  hold: number
+  tone: "bullet" | "ink"
+  readonly r: number
   x: number
   y: number
   vx: number
@@ -32,7 +44,8 @@ interface Bullet {
   reach: number
 }
 
-const GRID = 24
+export const GRID = 24
+const SEED = 7
 const TAU = Math.PI * 2
 const SWIM = 34
 const WAKE = 150
@@ -45,6 +58,8 @@ const STEER = 6
 const TAIL_STIFFNESS = 140
 const TAIL_DAMPING = 9
 const MAX_SPEED = 620
+const STARTLE = 240
+const STARTLE_SPEED = 560
 const INK_SHARE = 0.12
 
 function random(seed: number) {
@@ -119,7 +134,16 @@ const flow = (x: number, y: number, t: number) =>
 const settledness = (b: Bullet) =>
   Math.max(0, 1 - Math.hypot(b.x - b.hx, b.y - b.hy) / 18) * (1 - b.e)
 
-export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
+interface Temper {
+  readonly zoom?: number
+  readonly calm?: number
+  readonly home?: number
+  readonly bounds?: () => Box
+}
+
+export function createSchool(canvas: HTMLCanvasElement, temper: Temper = {}) {
+  const { zoom = 1, calm = CALM, home = HOME_SPEED } = temper
+  const top = Math.max(MAX_SPEED, home)
   const ctx = canvas.getContext("2d")
   const pointer = { x: -1e4, y: -1e4, vx: 0, vy: 0, inside: false, moved: false }
   let colors: Colors = { field: "#F8AA6D", bullet: "#FFF8ED", ink: "#25170D", line: 0.5 }
@@ -128,15 +152,89 @@ export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
   let dpr = 1
   let time = 0
   let bullets: Bullet[] = []
+  let all: Box = { x: 0, y: 0, w: 0, h: 0 }
+  let pen = all
 
-  function build(avoid: readonly Box[], scattered: boolean) {
-    const rand = random(seed)
+  function measure() {
     const rect = canvas.getBoundingClientRect()
-    width = rect.width
-    height = rect.height
-    dpr = Math.min(globalThis.devicePixelRatio || 1, 2)
+    width = rect.width / zoom
+    height = rect.height / zoom
+    dpr = Math.min(globalThis.devicePixelRatio || 1, 2) * zoom
     canvas.width = Math.round(width * dpr)
     canvas.height = Math.round(height * dpr)
+    all = { x: 0, y: 0, w: width, h: height }
+    pen = temper.bounds?.() ?? all
+  }
+
+  function settle() {
+    for (let i = 0; i < 90; i++) {
+      step(1 / 60)
+    }
+  }
+
+  function arrange(slots: ReadonlyArray<Slot | null>) {
+    const rand = random(11 + bullets.length)
+    pen = temper.bounds?.() ?? all
+
+    for (const [i, slot] of slots.entries()) {
+      const known = bullets[i]
+
+      const bullet: Bullet = known ?? {
+        hx: pen.x + pen.w / 2,
+        hy: pen.y + pen.h / 2,
+        row: 0,
+        parent: -1,
+        depth: 0,
+        bar: 0,
+        hold: 1,
+        tone: slot?.tone ?? "bullet",
+        r: 3 + rand() * 0.8,
+        x: pen.x + rand() * pen.w,
+        y: pen.y + rand() * pen.h,
+        vx: 0,
+        vy: 0,
+        e: 1,
+        ta: (rand() - 0.5) * 2,
+        tw: 0,
+        len: 0,
+        reach: 0,
+      }
+
+      bullets[i] = bullet
+      bullet.parent = slot?.parent ?? -1
+      bullet.hold = slot ? (slot.hold ?? 0) : 1
+
+      if (slot) {
+        Object.assign(bullet, {
+          hx: slot.x,
+          hy: slot.y,
+          row: slot.row,
+          depth: slot.depth,
+          bar: slot.bar,
+          tone: slot.tone,
+        })
+      }
+    }
+
+    for (const gone of bullets.slice(slots.length)) {
+      gone.parent = -1
+      gone.hold = 1
+    }
+  }
+
+  function rest() {
+    for (const b of bullets) {
+      if (b.hold === 0) {
+        Object.assign(b, { x: b.hx, y: b.hy, vx: 0, vy: 0, e: 0, ta: 0, tw: 0 })
+      }
+    }
+
+    settle()
+  }
+
+  function build(avoid: readonly Box[], scattered: boolean) {
+    const rand = random(SEED)
+    measure()
     bullets = []
     const spread = () => 90 + rand() * 210
 
@@ -171,6 +269,7 @@ export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
           depth: row.depth,
           parent,
           bar: row.width * GRID - GRID / 2,
+          hold: 0,
           ...(scattered ? loose : { x: hx, y: hy, vx: 0, vy: 0, e: 0, ta: 0 }),
           tw: 0,
           len: 0,
@@ -182,9 +281,7 @@ export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
     }
 
     if (!scattered) {
-      for (let i = 0; i < 90; i++) {
-        step(1 / 60)
-      }
+      settle()
     }
   }
 
@@ -198,7 +295,7 @@ export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
 
     pointer.moved = false
     const moving = pointer.inside && Math.hypot(pointer.vx, pointer.vy) > 40
-    const decay = Math.exp(-dt / CALM)
+    const decay = Math.exp(-dt / calm)
 
     for (const b of bullets) {
       const dx = b.x - pointer.x
@@ -209,12 +306,12 @@ export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
         b.e = Math.max(b.e, 1 - (d / WAKE) * 0.4)
       }
 
-      b.e *= decay
+      b.e = Math.max(b.hold, b.e * decay)
       const w = smooth(b.e)
       const hx = b.hx - b.x
       const hy = b.hy - b.y
       const hd = Math.hypot(hx, hy) || 1
-      const want = Math.min(HOME_SPEED, hd * GAIN)
+      const want = Math.min(home, hd * GAIN)
       let ax = ((hx / hd) * want - b.vx) * STEER * (1 - w)
       let ay = ((hy / hd) * want - b.vy) * STEER * (1 - w)
 
@@ -258,22 +355,25 @@ export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
 
         ax += ((tx - b.vx) * 1.8 + sx * 900) * w
         ay += ((ty - b.vy) * 1.8 + sy * 900) * w
-        const m = 2 * GRID
 
-        if (b.x < m) {
-          ax += (m - b.x) * 6 * w
+        const tethered = b.hold > 0 && b.hold < 1
+        const m = tethered ? -GRID : 2 * GRID
+        const { x: left, y: ceiling, w: across, h: down } = b.hold === 1 ? pen : all
+
+        if (b.x < left + m) {
+          ax += (left + m - b.x) * 6 * w
         }
 
-        if (b.x > width - m) {
-          ax -= (b.x - width + m) * 6 * w
+        if (b.x > left + across - m) {
+          ax -= (b.x - left - across + m) * 6 * w
         }
 
-        if (b.y < m) {
-          ay += (m - b.y) * 6 * w
+        if (b.y < ceiling + m) {
+          ay += (ceiling + m - b.y) * 6 * w
         }
 
-        if (b.y > height - m) {
-          ay -= (b.y - height + m) * 6 * w
+        if (b.y > ceiling + down - m) {
+          ay -= (b.y - ceiling - down + m) * 6 * w
         }
       }
 
@@ -287,9 +387,9 @@ export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
       b.vy += ay * dt
       const speed = Math.hypot(b.vx, b.vy)
 
-      if (speed > MAX_SPEED) {
-        b.vx *= MAX_SPEED / speed
-        b.vy *= MAX_SPEED / speed
+      if (speed > top) {
+        b.vx *= top / speed
+        b.vy *= top / speed
       }
 
       b.x += b.vx * dt
@@ -349,7 +449,7 @@ export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
       const s = settledness(b)
       const tone = colors[b.tone]
 
-      if (s > 0.01) {
+      if (s > 0.01 && b.bar > 0) {
         const bw = b.bar * Math.min(1, s * 1.15)
         ctx.globalAlpha = s
         ctx.fillStyle = colors.field
@@ -366,12 +466,16 @@ export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
       if (b.len > from + 1) {
         const ux = Math.sin(b.ta)
         const uy = Math.cos(b.ta)
-        ctx.globalAlpha = colors.line * 1.1
-        ctx.strokeStyle = tone
-        ctx.lineWidth = 1
         ctx.beginPath()
         ctx.moveTo(b.x + ux * from, b.y + uy * from)
         ctx.lineTo(b.x + ux * b.len, b.y + uy * b.len)
+        ctx.globalAlpha = s
+        ctx.strokeStyle = colors.field
+        ctx.lineWidth = 5
+        ctx.stroke()
+        ctx.globalAlpha = colors.line * 1.1
+        ctx.strokeStyle = tone
+        ctx.lineWidth = 1
         ctx.stroke()
       }
 
@@ -401,11 +505,37 @@ export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
   }
 
   function move(x: number, y: number, vx: number, vy: number) {
-    Object.assign(pointer, { x, y, vx, vy, inside: true, moved: true })
+    Object.assign(pointer, {
+      x: x / zoom,
+      y: y / zoom,
+      vx: vx / zoom,
+      vy: vy / zoom,
+      inside: true,
+      moved: true,
+    })
+  }
+
+  function startle(x: number, y: number) {
+    for (const b of bullets) {
+      const dx = b.x - x / zoom
+      const dy = b.y - y / zoom
+      const d = Math.hypot(dx, dy) || 1
+
+      if (d < STARTLE) {
+        const push = STARTLE_SPEED * (1 - d / STARTLE)
+        b.e = 1
+        b.vx += (dx / d) * push
+        b.vy += (dy / d) * push
+      }
+    }
   }
 
   return {
     build,
+    measure,
+    arrange,
+    rest,
+    startle,
     step,
     draw,
     order,
@@ -421,29 +551,45 @@ export function createSchool(canvas: HTMLCanvasElement, seed = 7) {
 export type School = ReturnType<typeof createSchool>
 
 interface RunOptions {
-  readonly avoid: () => readonly Box[]
+  readonly build: (first: boolean) => void
   readonly colors: () => Colors
-  readonly onFrame: (order: number) => void
+  readonly onFrame?: (order: number) => void
   readonly still: boolean
 }
 
-export function run(canvas: HTMLCanvasElement, element: HTMLElement, options: RunOptions) {
-  const school = createSchool(canvas)
+export function run(
+  canvas: HTMLCanvasElement,
+  element: HTMLElement,
+  school: School,
+  options: RunOptions,
+) {
   const scheme = matchMedia("(prefers-color-scheme: dark)")
   let frame = 0
   let last = 0
+  let onScreen = true
   let previous: { x: number; y: number; t: number } | null = null
+
+  const show = () => {
+    school.draw()
+    options.onFrame?.(school.order())
+  }
 
   const tick = (now: number) => {
     const rested = school.step(Math.min((now - (last || now)) / 1000, 1 / 30))
     last = now
-    school.draw()
-    options.onFrame(school.order())
+    show()
     frame = rested ? 0 : requestAnimationFrame(tick)
   }
 
   const wake = () => {
-    if (frame || document.hidden || options.still) {
+    if (options.still) {
+      school.rest()
+      show()
+
+      return
+    }
+
+    if (frame || document.hidden || !onScreen) {
       return
     }
 
@@ -456,13 +602,34 @@ export function run(canvas: HTMLCanvasElement, element: HTMLElement, options: Ru
     frame = 0
   }
 
-  const onMove = (event: PointerEvent) => {
+  const at = (event: PointerEvent) => {
     const r = canvas.getBoundingClientRect()
-    const x = event.clientX - r.left
-    const y = event.clientY - r.top
+
+    return { x: event.clientX - r.left, y: event.clientY - r.top }
+  }
+
+  const onMove = (event: PointerEvent) => {
+    if (options.still) {
+      return
+    }
+
+    const { x, y } = at(event)
     const dt = previous ? Math.max((event.timeStamp - previous.t) / 1000, 1 / 240) : 1
     school.move(x, y, previous ? (x - previous.x) / dt : 0, previous ? (y - previous.y) / dt : 0)
     previous = { x, y, t: event.timeStamp }
+    wake()
+  }
+
+  const onDown = (event: PointerEvent) => {
+    if (
+      options.still ||
+      (event.target instanceof Element && event.target.closest("a, button, input"))
+    ) {
+      return
+    }
+
+    const { x, y } = at(event)
+    school.startle(x, y)
     wake()
   }
 
@@ -484,35 +651,62 @@ export function run(canvas: HTMLCanvasElement, element: HTMLElement, options: Ru
   }
 
   school.paint(options.colors())
-  school.build(options.avoid(), !options.still)
-  options.onFrame(school.order())
-  school.draw()
+  options.build(true)
+  show()
   wake()
 
   let observed = false
 
   const resize = new ResizeObserver(() => {
     if (observed) {
-      school.build(options.avoid(), false)
-      school.draw()
-      options.onFrame(school.order())
+      options.build(false)
+      show()
+      wake()
     }
 
     observed = true
   })
 
+  const seen = new IntersectionObserver(([entry]) => {
+    onScreen = entry?.isIntersecting ?? true
+
+    if (onScreen) {
+      wake()
+    } else {
+      sleep()
+    }
+  })
+
   resize.observe(canvas)
+  seen.observe(canvas)
   element.addEventListener("pointermove", onMove)
+  element.addEventListener("pointerdown", onDown)
   element.addEventListener("pointerleave", onLeave)
   document.addEventListener("visibilitychange", onVisibility)
   scheme.addEventListener("change", onScheme)
 
-  return () => {
+  const stop = () => {
     sleep()
     resize.disconnect()
+    seen.disconnect()
     element.removeEventListener("pointermove", onMove)
+    element.removeEventListener("pointerdown", onDown)
     element.removeEventListener("pointerleave", onLeave)
     document.removeEventListener("visibilitychange", onVisibility)
     scheme.removeEventListener("change", onScheme)
+  }
+
+  return { stop, wake }
+}
+
+export function colorsOf(element: HTMLElement): Colors {
+  const style = getComputedStyle(element)
+  const read = (name: string) => style.getPropertyValue(name).trim()
+
+  return {
+    field: read("--field"),
+    bullet: read("--bullet"),
+    ink: read("--field-ink"),
+    line: Number(read("--line-opacity")),
   }
 }

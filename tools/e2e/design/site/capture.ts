@@ -12,7 +12,7 @@ import { materializeShowcase } from "../showcase.ts"
 import { encode, media } from "./encode.ts"
 
 const app = process.env["SEQNO_APP"] ?? "http://127.0.0.1:4300"
-const [scene = "outline", theme = "light", size = "desktop"] = process.argv.slice(2)
+const [scene = "queries", theme = "light", size = "desktop"] = process.argv.slice(2)
 const still = scene === "links"
 const phone = size === "phone"
 const sized = (name: string) => (phone ? `${name}-phone` : name)
@@ -20,7 +20,7 @@ const sized = (name: string) => (phone ? `${name}-phone` : name)
 const view = Match.value({ still, phone }).pipe(
   Match.when({ still: true, phone: true }, () => ({ width: 400, height: 900 })),
   Match.when({ still: true }, () => ({ width: 1440, height: 1000 })),
-  Match.when({ phone: true }, () => ({ width: 400, height: scene === "queries" ? 720 : 560 })),
+  Match.when({ phone: true }, () => ({ width: 400, height: 720 })),
   Match.orElse(() => ({ width: 760, height: 532 })),
 )
 
@@ -139,85 +139,6 @@ const ownRow = (text: string) =>
     .filter({ has: page.getByText(text, { exact: true }) })
     .last()
 
-async function outline() {
-  await openSeqno(page, "/page/showcase")
-  await scrollToText(page, "Structure", 16)
-
-  if (phone) {
-    const heading = await page.getByText("Structure", { exact: true }).first().boundingBox()
-    await page.mouse.move(view.width / 2, view.height / 2)
-    await page.mouse.wheel(0, (heading?.y ?? 0) - 56)
-    await wait(600)
-  }
-
-  return async () => {
-    await wait(900)
-    const five = page.getByText("Five levels of nesting", { exact: true })
-    const end = await point(five, "end")
-    await glide(end.x + 3, end.y)
-    await page.mouse.click(end.x + 3, end.y)
-    await wait(450)
-    await page.keyboard.press("Tab")
-    await wait(1000)
-    await page.keyboard.press("Shift+Tab")
-    await wait(800)
-    await page.keyboard.press("Escape")
-    await page.keyboard.press("Escape")
-    await wait(400)
-
-    const bulletOf = async (text: string) =>
-      await point(ownRow(text).getByRole("button", { name: "Zoom into block" }).first())
-
-    const third = await bulletOf("Cover with a clear lid until they sprout")
-    await glide(third.x, third.y)
-    await page.mouse.down()
-
-    const second = await point(
-      page.getByText("Press two seeds into each cell", { exact: true }),
-      "top",
-    )
-
-    await glide(third.x + 6, second.y - 2, 700)
-    await page.mouse.up()
-    await wait(900)
-    const back = await bulletOf("Press two seeds into each cell")
-    await glide(back.x, back.y, 400)
-    await page.mouse.down()
-
-    const target = await point(
-      page.getByText("Cover with a clear lid until they sprout", { exact: true }),
-      "top",
-    )
-
-    await glide(back.x + 6, target.y - 2, 700)
-    await page.mouse.up()
-    await wait(800)
-
-    const text = await point(five, "start")
-    await glide(text.x + 40, text.y, 450)
-
-    const fold = await point(
-      ownRow("Five levels of nesting").getByRole("button", { name: "Collapse" }).first(),
-    )
-
-    await glide(fold.x, fold.y, 350)
-    await page.mouse.click(fold.x, fold.y)
-    await wait(1000)
-    await page.mouse.click(fold.x, fold.y)
-    await wait(800)
-
-    const bullet = await bulletOf("Five levels of nesting")
-    await glide(bullet.x, bullet.y, 350)
-    await page.mouse.click(bullet.x, bullet.y)
-    await wait(1500)
-    const leaving = glide(view.width + 40, view.height - 60, 900)
-    await wait(250)
-    await page.goBack()
-    await leaving
-    await wait(1000)
-  }
-}
-
 async function queries() {
   await openSeqno(page, "/page/showcase")
 
@@ -273,21 +194,6 @@ async function crop(name: string, clip: { x: number; y: number; width: number; h
   await page.screenshot({ path: png, clip })
   encode(png, name, phone ? [1, 2, 3].map((x) => clip.width * x) : [clip.width, clip.width * scale])
   rmSync(png)
-}
-
-async function links() {
-  await openSeqno(page, "/")
-  await page
-    .getByRole("link", { name: /Garden Plan/u })
-    .first()
-    .click({ modifiers: ["Shift"] })
-  await page.getByRole("complementary", { name: "Right sidebar" }).waitFor()
-  await crop(`references-${theme}`, { x: 870, y: 466, width: 564, height: 404 })
-  await page.getByRole("button", { name: "Toggle right sidebar" }).click()
-  await editBlock(page, "The seedlings have their first true leaves")
-  await page.keyboard.type(" [[Gar")
-  await page.getByRole("listbox").getByRole("option").first().waitFor()
-  await crop(`typing-${theme}`, { x: 334, y: 182, width: 600, height: 204 })
 }
 
 async function phoneLinks() {
@@ -347,13 +253,7 @@ if (still && phone) {
   process.exit()
 }
 
-if (still) {
-  await links()
-  await browser.close()
-  process.exit()
-}
-
-const play = await { outline, queries }[scene === "queries" ? "queries" : "outline"]()
+const play = await queries()
 
 await page.mouse.move(pointer.x, pointer.y)
 
