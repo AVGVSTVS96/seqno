@@ -73,17 +73,24 @@ test("journal titles follow Logseq's default MMM do, yyyy format", () => {
 })
 
 test("the harness catches an uncaught exception in the core SharedWorker", async ({
+  page,
   seqno,
   workers,
 }) => {
   await seqno.openDemoGraph()
   const { session, errors } = workers
+  const tab = await page.context().newCDPSession(page)
+  const { targetInfo } = await tab.send("Target.getTargetInfo")
+  await tab.detach()
 
   const { targetInfos } = await session.send("Target.getTargets", {
     filter: [{ type: "shared_worker" }],
   })
 
-  const worker = targetInfos.find((target) => target.title === "seqno-core")
+  const worker = targetInfos.find(
+    (target) =>
+      target.title === "seqno-core" && target.browserContextId === targetInfo.browserContextId,
+  )
 
   if (worker === undefined) {
     throw new Error("Missing seqno-core SharedWorker")

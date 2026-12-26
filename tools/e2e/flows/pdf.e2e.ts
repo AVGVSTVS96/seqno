@@ -48,21 +48,7 @@ const highlightsFile = async (page: Page) =>
     const graph = await (await root.getDirectoryHandle("graphs")).getDirectoryHandle("demo")
     const file = await (await graph.getDirectoryHandle("assets")).getFileHandle(name)
 
-    const read = async (): Promise<string> => {
-      const found = await file.getFile()
-
-      try {
-        return await found.text()
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "NotReadableError") {
-          return await read()
-        }
-
-        throw error
-      }
-    }
-
-    return await read()
+    return await (await file.getFile()).text()
   }, `${key}.edn`)
 
 const exported = async (page: Page) => {
@@ -203,14 +189,15 @@ test("picking a color for selected text makes a highlight, its annotation block 
     ].join("\n"),
   )
   await viewer(page).getByRole("button", { name: "Close" }).click()
-  await expect.poll(async () => await highlightsFile(page)).toContain(id)
-  const file = await highlightsFile(page)
-  expect(file).toContain(
-    `              {:id #uuid "${id}",\n               :page 1,\n               :position {:bounding {:x1 `,
-  )
-  expect(file).toContain(
-    `               :content {:text "A second line of plain text"},\n               :properties {:color "yellow"}}],\n :extra {:page 1}}\n`,
-  )
+  await expect(async () => {
+    const file = await highlightsFile(page)
+    expect(file).toContain(
+      `              {:id #uuid "${id}",\n               :page 1,\n               :position {:bounding {:x1 `,
+    )
+    expect(file).toContain(
+      `               :content {:text "A second line of plain text"},\n               :properties {:color "yellow"}}],\n :extra {:page 1}}\n`,
+    )
+  }).toPass({ timeout: 5000 })
 })
 
 test("a saved highlight's menu copies its ref and text, recolors it, links to its block and deletes it", async ({
@@ -259,7 +246,11 @@ test("a saved highlight's menu copies its ref and text, recolors it, links to it
   await expect(region).toHaveCount(0)
   await expect(hlsPage(page).getByRole("treeitem")).toHaveText(["P2"])
   await viewer(page).getByRole("button", { name: "Close" }).click()
-  await expect.poll(async () => await highlightsFile(page)).not.toContain(green)
+  await expect(async () => {
+    const file = await highlightsFile(page)
+    expect(file).toContain(purple)
+    expect(file).not.toContain(green)
+  }).toPass({ timeout: 5000 })
 })
 
 test("dragging out an area makes an area highlight with its picture, shown in its block", async ({
