@@ -45,7 +45,7 @@ Start with a copy of the graph. Open **Settings › Version control › Devices 
 
 An Expo app with loro-react-native (loro-ffi 1.16.2 at opt-level 3), a Swift vault module for coordinated atomic writes and file watching, and Loro moved off the JS thread. A prototype of the vault module passes 9 of 9 checks on the simulator, though 2 of them can only really fail once a second device exists.
 
-- **Needs the paid Apple Developer Program** (99 USD a year). The free tier has no iCloud capability, so the app can't reach its iCloud container. Container ids can't be deleted, so the bundle and container ids get chosen once.
+- **Needs the paid Apple Developer Program** (99 USD a year). The free tier has no iCloud capability, so the app can't reach its iCloud container. Container ids can't be deleted, so the bundle and container ids get chosen once: `app.seqno` and `iCloud.app.seqno`.
 - **Then:** a real iPhone run (the simulator sits at 57.6 ms for a warm merge against a 50 ms target, and 149.4 MB against 150 MB), plus a second device for real conflicts, latency and download status.
 - **Untested fallback** without the program: pick an iCloud Drive folder once in the document picker, and reinstall the app every 7 days.
 

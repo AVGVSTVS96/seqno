@@ -1,4 +1,4 @@
-appId: com.github.avgvstvs96.seqno
+appId: app.seqno
 productName: seqno
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 directories:

@@ -58,7 +58,7 @@ The web app runs in Chrome and Edge. [Desktop test builds](apps/desktop/README.m
 
 ## Try it
 
-Open **[seqno.vercel.app/app](https://seqno.vercel.app/app/)** in Chrome or Edge. The Getting started tour opens, and everything you type stays in your browser. A second demo graph, a developer's notes, is in the graph menu at the top of the left sidebar.
+Open **[seqno.app/app](https://seqno.app/app/)** in Chrome or Edge. The Getting started tour opens, and everything you type stays in your browser. A second demo graph, a developer's notes, is in the graph menu at the top of the left sidebar.
 
 To run it yourself, with Node 24 and pnpm:
 
@@ -73,7 +73,7 @@ For desktop, run `pnpm --filter @seqno/desktop dev` after installing dependencie
 
 ## Credits
 
-The hero on [seqno's homepage](https://seqno.vercel.app) is directly inspired by the opening screen of [Buzz](https://buzz.xyz), Block's open-source app, and its cursor-shy bees by Wes Billman ([block/buzz#1982](https://github.com/block/buzz/pull/1982)).
+The hero on [seqno's homepage](https://seqno.app) is directly inspired by the opening screen of [Buzz](https://buzz.xyz), Block's open-source app, and its cursor-shy bees by Wes Billman ([block/buzz#1982](https://github.com/block/buzz/pull/1982)).
 
 ## License
 

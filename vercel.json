@@ -4,7 +4,15 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm build",
   "outputDirectory": "apps/site/dist",
-  "redirects": [{ "source": "/app", "destination": "/app/", "permanent": true }],
+  "redirects": [
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "seqno.vercel.app" }],
+      "destination": "https://seqno.app/",
+      "permanent": true
+    },
+    { "source": "/app", "destination": "/app/", "permanent": true }
+  ],
   "headers": [
     {
       "source": "/app/assets/(.*)",
