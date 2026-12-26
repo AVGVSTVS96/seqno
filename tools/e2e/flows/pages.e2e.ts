@@ -339,7 +339,7 @@ test("Back returns to the same row of a long journal day after a fling past slow
   await openLongDay(page)
 
   for (const stop of [0.3, 0.7]) {
-    await flingTo(page, [0.9, 0.1, stop], "[role=treeitem]")
+    await flingTo(page, [0.9, 0.1, stop])
     const before = await settledRow(page)
     expect(before).toMatch(/^row \d+/u)
     await awayAndBack(page)

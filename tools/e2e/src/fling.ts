@@ -6,8 +6,11 @@ export interface Landing {
   readonly moved: number
 }
 
-export const flingTo = async (page: Page, stops: readonly number[], items: string) =>
-  await page.evaluate(
+export const flingTo = async (page: Page, stops: readonly number[], items?: string) => {
+  await page.getByRole("main").hover({ position: { x: 20, y: 120 } })
+  await page.mouse.wheel(0, 120)
+
+  return await page.evaluate(
     async (run) => {
       const scroller = document.querySelector(".main-content-container")
 
@@ -35,12 +38,16 @@ export const flingTo = async (page: Page, stops: readonly number[], items: strin
       for (const stop of run.stops) {
         const target = (scroller.scrollHeight - scroller.clientHeight) * stop
 
-        for (let step = 0; step < 300; step++) {
+        for (let step = 0; ; step++) {
           const left =
             Math.min(target, scroller.scrollHeight - scroller.clientHeight) - scroller.scrollTop
 
           if (Math.abs(left) <= 1) {
             break
+          }
+
+          if (step === 300) {
+            throw new Error(`Fling stalled at ${scroller.scrollTop}px, ${left}px from the target`)
           }
 
           scroller.scrollTop += Math.sign(left) * Math.min(3000, Math.abs(left))
@@ -49,6 +56,10 @@ export const flingTo = async (page: Page, stops: readonly number[], items: strin
 
         await frame()
         await frame()
+
+        if (run.items === undefined) {
+          continue
+        }
 
         const anchor = shown("[role=treeitem]").find(
           (row) => row.getBoundingClientRect().top >= box.top,
@@ -72,6 +83,7 @@ export const flingTo = async (page: Page, stops: readonly number[], items: strin
     },
     { stops, items },
   )
+}
 
 export const landedWell = (stops: readonly number[]): readonly Landing[] =>
   stops.map(() => ({ gaps: 0, filled: true, moved: 0 }))

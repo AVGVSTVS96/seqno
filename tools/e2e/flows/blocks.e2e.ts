@@ -202,9 +202,9 @@ test("scrolling back up a long page past slow pictures keeps the top row still",
   page,
 }) => {
   await openLongPage(page)
-  await flingTo(page, [1], "[role=treeitem]")
+  await flingTo(page, [1])
   await crawl(page, -70, 15_000)
-  await flingTo(page, [1], "[role=treeitem]")
+  await flingTo(page, [1])
   const up = await crawl(page, -400, 15_000)
   expect(up.moved).toEqual([])
   expect(up.checked).toBeGreaterThan(10)
@@ -216,7 +216,7 @@ test("Back returns to the same row of a long page after a fling past slow pictur
   await openLongPage(page)
 
   for (const stop of [0.3, 0.7]) {
-    await flingTo(page, [0.9, 0.1, stop], "[role=treeitem]")
+    await flingTo(page, [0.9, 0.1, stop])
     const before = await settledRow(page)
     expect(before).toMatch(/^row \d+/u)
     await awayAndBack(page)
@@ -228,7 +228,7 @@ test("Back returns to the same row of a long page after the window gets narrower
   page,
 }) => {
   await openLongPage(page)
-  await flingTo(page, [0.9, 0.1, 0.5], "[role=treeitem]")
+  await flingTo(page, [0.9, 0.1, 0.5])
   const before = await settledRow(page)
   await awayAndBack(page, async () => {
     await page.setViewportSize({ width: 900, height: 720 })
@@ -239,7 +239,7 @@ test("Back returns to the same row of a long page after the window gets narrower
 test("Back returns to the same row of a long page after 21 other pages", async ({ page }) => {
   const stops = Array.from({ length: 21 }, (_, n) => `stop ${n + 1}`)
   await openLongPage(page, stops)
-  await flingTo(page, [0.9, 0.1, 0.5], "[role=treeitem]")
+  await flingTo(page, [0.9, 0.1, 0.5])
   const before = await settledRow(page)
   const palette = page.getByRole("dialog", { name: "Search" })
   const firstRow = page.getByRole("main").getByRole("treeitem").first()
