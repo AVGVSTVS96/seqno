@@ -1,23 +1,12 @@
-import { setImmediate } from "node:timers/promises"
-import { assert } from "@effect/vitest"
-import { Effect } from "effect"
+import { Clock, Effect, Schedule } from "effect"
 import { TestClock } from "effect/testing"
 
 export const until = <A, E>(check: Effect.Effect<A, E>, done: (value: A) => boolean) =>
-  Effect.gen(function* () {
-    let value = yield* check
-
-    for (let turns = 0; !done(value); turns++) {
-      if (turns === 1000) {
-        return assert.fail(`mirror did not converge, last value ${JSON.stringify(value)}`)
-      }
-
-      yield* TestClock.adjust("100 millis")
-      yield* Effect.promise(async () => {
-        await setImmediate()
-      })
-      value = yield* check
-    }
-
-    return value
-  })
+  TestClock.testClockWith((clock) =>
+    clock.withLive(
+      Effect.repeat(Effect.provideService(check, Clock.Clock, clock), {
+        until: (value) => (done(value) ? true : Effect.as(clock.adjust("100 millis"), false)),
+        schedule: Schedule.spaced("1 millis"),
+      }),
+    ),
+  )

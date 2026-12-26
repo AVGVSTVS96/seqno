@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { assert, describe, it } from "@effect/vitest"
-import { Clock, Context, Effect, Exit, Layer, Option, Stream } from "effect"
+import { Clock, Context, Effect, Exit, Layer, Option, Schedule, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { RpcTest } from "effect/rpc"
 import { TestClock } from "effect/testing"
@@ -452,9 +452,13 @@ describe("the markdown mirror", () => {
           )
           .trimEnd()
 
-        const started = Date.now()
-        yield* until(read(root, "pages/tasks.md"), (text) => text === expected)
-        const took = Date.now() - started
+        yield* TestClock.adjust("2 seconds")
+        yield* TestClock.withLive(
+          Effect.repeat(read(root, "pages/tasks.md"), {
+            until: (text) => text === expected,
+            schedule: Schedule.spaced("1 millis"),
+          }),
+        )
         const after = yield* pageFiles(root)
 
         const others = Object.keys(before).filter(
@@ -462,8 +466,8 @@ describe("the markdown mirror", () => {
         )
 
         assert.deepStrictEqual(
-          { tasks: after["pages/tasks.md"], others, inTime: took < 2000 },
-          { tasks: expected, others: [], inTime: true },
+          { tasks: after["pages/tasks.md"], others },
+          { tasks: expected, others: [] },
         )
       }),
     ),

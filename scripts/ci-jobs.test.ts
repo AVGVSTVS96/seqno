@@ -16,6 +16,21 @@ describe("CI jobs", () => {
     ])
   })
 
+  it("runs the Node matrix alone for Vitest suites and their helpers", () => {
+    expect(
+      jobsFor([
+        "apps/web/src/worker/test/clock.ts",
+        "features/editor/test/mount.ts",
+        "packages/git/test/browser/scenarios.ts",
+        "packages/vault/test/device.test.ts",
+      ]),
+    ).toEqual(["test"])
+    expect(jobsFor(["apps/web/test/a.test.ts", "tools/e2e/flows/edit.e2e.ts"])).toEqual([
+      "test",
+      "e2e",
+    ])
+  })
+
   it("keeps both sides of a move and runs each job once", () => {
     expect(jobsFor(["tools/e2e/src/graph.ts", "tools/bench/src/graph.ts"])).toEqual([
       "test",

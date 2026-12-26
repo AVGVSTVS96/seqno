@@ -9,6 +9,10 @@ const forPath = (path: string): readonly Job[] => {
     return []
   }
 
+  if (/^(?:(?:apps|features|packages)\/[^/]+|apps\/web\/src\/worker)\/test\//u.test(path)) {
+    return ["test"]
+  }
+
   if (path.startsWith("apps/site/")) {
     return path.endsWith(".test.ts") || path.endsWith(".test.tsx") ? ["test", "site"] : ["site"]
   }
