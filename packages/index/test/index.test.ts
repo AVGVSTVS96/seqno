@@ -922,6 +922,34 @@ FROM pages p ORDER BY p.id`
     }),
   )
 
+  it.effect("saving a reopened index keeps the image independent of later edits", () =>
+    Effect.gen(function* () {
+      const image = yield* usingIndex(sqlite())((index) =>
+        Effect.gen(function* () {
+          yield* index.apply(graph)
+          const first = yield* index.image("v1")
+          const buffer = Buffer.concat([Buffer.of(0), first]).subarray(1)
+          assert.deepStrictEqual(yield* index.load(buffer), Option.some("v1"))
+          yield* index.apply([upsertBlock(blockId(7), notes, "Move the release to Monday")])
+          const saved = yield* index.image("v2")
+          yield* index.apply([upsertBlock(blockId(7), notes, "Move the release to Sunday")])
+
+          return saved
+        }),
+      )
+
+      yield* usingIndex(sqlite())((index) =>
+        Effect.gen(function* () {
+          assert.deepStrictEqual(yield* index.load(image), Option.some("v2"))
+          assert.deepStrictEqual((yield* index.search("Monday")).blocks, [
+            { blockId: blockId(7), pageId: notes, text: "Move the release to Monday" },
+          ])
+          assert.deepStrictEqual((yield* index.search("Sunday")).blocks, [])
+        }),
+      )
+    }),
+  )
+
   it.effect("an image it can't use leaves an empty index that still takes writes", () =>
     usingIndex(sqlite())((index) =>
       Effect.gen(function* () {

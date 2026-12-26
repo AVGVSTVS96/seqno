@@ -15,12 +15,22 @@ const deserializer =
       capi.sqlite3_deserialize(
         target,
         "main",
-        wasm.allocFromTypedArray(image),
+        wasm.allocFromTypedArray(new Uint8Array(image.buffer, image.byteOffset, image.byteLength)),
         image.byteLength,
         image.byteLength,
         capi.SQLITE_DESERIALIZE_FREEONCLOSE | capi.SQLITE_DESERIALIZE_RESIZEABLE,
       ),
     )
+
+const serialize = ({ capi, wasm }: Module, db: Database) =>
+  wasm.scopedAllocCall(() => {
+    const size = wasm.scopedAlloc(8)
+    const start = capi.sqlite3_serialize(db, "main", size, capi.SQLITE_SERIALIZE_NOCOPY)
+
+    return start === 0
+      ? capi.sqlite3_js_db_export(db)
+      : wasm.heap8u().slice(start, start + Number(wasm.peek64(size)))
+  })
 
 const driverOf = (module: Module, initial: Database): Driver & { readonly close: () => void } => {
   let db = initial
@@ -70,7 +80,7 @@ const driverOf = (module: Module, initial: Database): Driver & { readonly close:
 
       return rows
     },
-    serialize: () => module.capi.sqlite3_js_db_export(db),
+    serialize: () => serialize(module, db),
     deserialize: (image) => {
       const scratch = new module.oo1.DB(":memory:")
 
