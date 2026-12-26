@@ -1,6 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { loadGraphFolder } from "../src/opfs.ts"
+import { fixtureGraph, loadGraphFolder } from "../src/opfs.ts"
 import { expect, saved, test } from "../src/test.ts"
 import { board, newBoard, shapes } from "../src/whiteboard.ts"
 
@@ -9,12 +9,22 @@ test.use({ onboarded: false })
 const onboardingFile =
   "https://raw.githubusercontent.com/logseq/logseq/0.10.9/resources/whiteboard/onboarding.edn"
 
-test("the first board you create is filled with Logseq's own onboarding board, once", async ({
-  page,
-}) => {
+test("the first board you create loads the onboarding board, once", async ({ page }) => {
+  const file = join(fixtureGraph("graphs/whiteboards"), "whiteboards", "Test Whiteboard.edn")
+  const edn = await readFile(file, "utf-8")
+
+  const body = edn.replaceAll(
+    /:src "\.\.\/assets\/[^"]+"/gu,
+    ':src "data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27/%3E"',
+  )
+
   await page.route(onboardingFile, async (route) => {
     await expect(page.getByText("Loading onboarding whiteboard ...")).toBeVisible()
-    await route.continue()
+    await route.fulfill({
+      body,
+      contentType: "text/plain",
+      headers: { "Access-Control-Allow-Origin": "*" },
+    })
   })
   await newBoard(page)
   const counts = { text: 32, line: 19, image: 19, box: 6, highlighter: 1, youtube: 1, iframe: 1 }
@@ -33,7 +43,7 @@ test("the first board you create is filled with Logseq's own onboarding board, o
   await expect(shapes(page, "image").first().locator("img")).toHaveAttribute("src", /^data:image/u)
   await expect(shapes(page, "iframe").locator("iframe")).toHaveAttribute(
     "src",
-    "https://logseq.com/",
+    "https://blog.logseq.com/newsletter-10-how-to-use-logseq-for-research/",
   )
 
   await saved(page, 30_000)

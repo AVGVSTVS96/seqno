@@ -1,11 +1,10 @@
 import { _electron as electron, expect } from "@playwright/test"
 import type { ElectronApplication, Page } from "@playwright/test"
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
 const packaged = process.argv.includes("--packaged")
-const scratch = await realpath(await mkdtemp(join(tmpdir(), "seqno-desktop-")))
+const scratch = await realpath(await mkdtemp(join(import.meta.dirname, "seqno-desktop-")))
 const profile = join(scratch, "profile")
 const release = (directory: string) => resolve("release", directory)
 
@@ -129,7 +128,13 @@ try {
 
     expect(await app.evaluate(({ app: running }) => running.isPackaged)).toBe(packaged)
     await demo(page)
-    await nativeFiles(app, page)
+
+    try {
+      await nativeFiles(app, page)
+    } catch (error) {
+      const screen = await page.locator("body").textContent()
+      throw new Error(`Could not use the native graph. seqno showed ${screen}`, { cause: error })
+    }
   } finally {
     await app.close()
   }
