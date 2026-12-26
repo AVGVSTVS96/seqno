@@ -16,6 +16,7 @@ The core side's edit-log files in a synced folder: each device's Loro update fil
 | `editLogDir`, `treePerPageMarker`                       | A graph on the tree-per-page layout keeps those files under `edit-log/` instead, and `edit-log/layout` marks it. The vault itself reads whatever folder it gets. |
 
 - An update file holds one peer's ops and is named after that peer, in the writing device's own folder. That is the session's peer, or the content-hashed peer an import was written with.
+- Picked folders use `members: "discover"`. Devices learn about each other from update folders, `seen/` file names and the member lists in those files. A graph in OPFS has only its local device.
 - `synced: false` (a folder no other device sees, like OPFS) makes a snapshot this device wrote count as confirmed at once, so a lone device can compact and delete.
 - A device deletes only its own files. An update file goes once every member's `seen` covers it and another device has confirmed a covering snapshot.
 - A file that isn't downloaded is never read as empty: it has to pass Loro's checksum, or it waits for the next pass.
@@ -30,8 +31,28 @@ The browser tests drive headless Google Chrome, so it has to be installed.
 pnpm test --project @seqno/vault
 ```
 
+### iCloud Drive on macOS
+
+The desktop build at `4ee8c8f` ran on an Apple silicon Mac (macOS 26.6.1) and a fresh macOS 26.6.2 VM. Each had a separate app profile and iCloud Drive client signed in to the same Apple Account. Each opened its own iCloud copy of the graph. Sharing the host's graph folder directly with the VM would skip iCloud.
+
+Repeat the test with a disposable graph.
+
+1. Edit a block on each Mac. Check both edits appear on both screens and two devices appear in `seen/`.
+2. Disconnect one Mac. Append distinct text to the same block on each Mac. Reload the offline copy and check that only its own addition appears there.
+3. Reconnect. Check that both additions appear exactly once, in the same order on both Macs. Wait for the Markdown on both sides to match before the next edit. iCloud can skip intermediate file versions.
+4. Edit the page in Logseq desktop. Restart both copies of seqno once the new text arrives. Compare the blocks, Markdown, version vectors in `seen/` and checksums of the edit files.
+
+Both copies retained the concurrent edits and the edit from Logseq 0.10.14 after restart. The final check matched 324 operations and identical bytes across 16 updates, two `seen` files and the Markdown page.
+
+In two runs, the blocks matched about 8 and 34 seconds after reconnection. Even with both Macs online, confirming a host edit on the guest's screen and in Markdown took about two minutes. Each Mac still reported `isUploaded: false` for its own `seen` file when the other already had identical bytes. Check the receiving side before diagnosing a lost edit.
+
+### Evicted files
+
+On macOS 26.6.1, Chrome 158 listed an evicted update as an ordinary file (`placeholder: false`) while iCloud reported `notDownloaded`. Reading it through `directoryStorage.read` downloaded the original 672 bytes. The packaged desktop app also recovered an evicted update on reopen. Both checks compared the bytes with a copy taken before eviction.
+
+To repeat the check, use a disposable graph. Wait for iCloud to finish uploading an update in `updates/`, record its checksum, then choose **Remove Download** in Finder. Reopen the graph, check the blocks and compare the checksum after the download completes. Reading the file to check its contents before opening the graph would trigger the download itself.
+
 ## Known gaps
 
-- Members are whatever the caller passes. The web app passes only its own device; where a shared member list lives is still open.
 - A file that stays corrupt sits in `waiting` forever and holds back compaction on every device.
-- Reading an evicted iCloud file from Chrome is unmeasured, and the picked-folder adapter can only request a download by reading.
+- The browser can only request a download by reading the file. A directory listing alone cannot tell the app whether the bytes are available.

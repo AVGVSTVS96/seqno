@@ -22,7 +22,7 @@ The web app runs in Chrome and Edge on a Loro edit log and a SQLite index. Brows
 - **Queries.** Live `{{query}}` blocks drawn like Logseq's. They take Logseq syntax, or Dataview-style text. For an edit to one existing block, the index checks whether that row could change the results before it runs the query again.
 - **Tests.** Vitest covers the core and UI components. Playwright exercises the production build in Chrome. A design harness puts 12 screens next to Logseq in light and dark.
 
-Not done yet: sync between two real devices through iCloud Drive. The sync engine has passed the simulator and folder tests, but not a run on two computers.
+The desktop app [synced through iCloud Drive](../packages/vault/README.md#icloud-drive-on-macos) between an Apple silicon Mac and a fresh macOS VM. Both kept concurrent edits to the same block, picked up a Logseq desktop edit and reopened with matching text. Tests on two physical devices and on iOS are still open.
 
 ## Recovering a folder
 
@@ -38,7 +38,7 @@ Start with a copy of the graph. Open **Settings › Version control › Devices 
 
 - **History and saves.** The header tracks unsaved edits and failed writes. The editor waits for its own tab's changes before splitting a block, including when typing and deleting return the text to its original value. A concurrent move, edit or insertion can survive a delete or an undo on another device.
 - **Scale.** A graph kept in the browser has one Loro tree per page. The app opens the visible page first, loads the saved SQLite index and updates changed pages in the background. Fresh imports read files concurrently in a stable order, seed the graph without building a second list of changes and batch new blocks into SQLite.
-- **Compatibility.** Picked folders still use one tree. Conversion needs one designated writer and compatible readers on every device. The Markdown mirror writes from one device and merges external edits. A real two-Mac test with iCloud Drive and Logseq desktop is still outstanding.
+- **Compatibility.** Picked folders still use one tree. Conversion needs one designated writer and compatible readers on every device. One device writes the Markdown mirror and merges edits made in Logseq.
 - **Validation.** CI runs the 50k-block Node benchmark and a Chrome graph with ten years of journals and a 20k-block page. The [scale workflow](../.github/workflows/scale.yml) exercises larger graphs. The [sync simulator](../tools/sync-sim/README.md) checks convergence, missing operations and a clean join from the cloud after device restarts.
 
 ## iOS and iCloud Drive
