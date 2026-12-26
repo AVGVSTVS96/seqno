@@ -128,6 +128,7 @@ export const summarize = (
         return acc
       }, {}),
       restarts: sum(results.map((r) => r.restarts)),
+      abruptRestarts: sum(results.map((r) => r.abruptRestarts)),
     },
     cpu: {
       meanSeedMs: mean(results.map((r) => r.cpuMs)),

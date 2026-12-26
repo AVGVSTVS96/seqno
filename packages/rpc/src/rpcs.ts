@@ -1,6 +1,15 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { Block, BlockDraft, BlockId, Command, GraphEvent, Page, PageId } from "@seqno/domain"
+import {
+  Block,
+  BlockDraft,
+  BlockId,
+  Command,
+  DeviceId,
+  GraphEvent,
+  Page,
+  PageId,
+} from "@seqno/domain"
 import {
   BlockNotFound,
   BlockRefNotFound,
@@ -238,6 +247,48 @@ export const WatchMirror = Rpc.make("WatchMirror", {
   stream: true,
 })
 
+export const SyncStatus = Schema.Struct({
+  device: DeviceId,
+  members: Schema.Array(
+    Schema.Struct({
+      device: DeviceId,
+      removed: Schema.Boolean,
+      caughtUp: Schema.Boolean,
+      separate: Schema.Boolean,
+    }),
+  ),
+  localOnly: Schema.Boolean,
+  updates: Schema.Int,
+  unconfirmed: Schema.Int,
+  lineage: Schema.NullOr(Schema.String),
+  alternatives: Schema.Array(Schema.String),
+  backup: Schema.NullOr(Schema.String),
+  waiting: Schema.Array(Schema.String),
+  problem: Schema.NullOr(Schema.String),
+})
+
+export type SyncStatus = typeof SyncStatus.Type
+
+export const SyncAction = Schema.TaggedUnion({
+  SetMember: { device: DeviceId, removed: Schema.Boolean },
+  SetLocalOnly: { enabled: Schema.Boolean },
+  KeepHistory: { root: Schema.String, other: Schema.Array(Schema.String) },
+  RetrySync: {},
+})
+
+export type SyncAction = typeof SyncAction.Type
+
+export const WatchSync = Rpc.make("WatchSync", {
+  success: SyncStatus,
+  error: GraphNotOpen,
+  stream: true,
+})
+
+export const ChangeSync = Rpc.make("ChangeSync", {
+  payload: { action: SyncAction },
+  error: GraphNotOpen,
+})
+
 export const WriteFilesHere = Rpc.make("WriteFilesHere", { error: GraphNotOpen })
 
 export const CheckFiles = Rpc.make("CheckFiles", { error: GraphNotOpen })
@@ -280,6 +331,8 @@ export const CoreRpcs = RpcGroup.make(
   WatchSaveState,
   WatchChanges,
   WatchMirror,
+  WatchSync,
+  ChangeSync,
   WriteFilesHere,
   CheckFiles,
 )

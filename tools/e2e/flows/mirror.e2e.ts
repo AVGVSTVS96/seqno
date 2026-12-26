@@ -621,3 +621,35 @@ test("a second device's higher claim stops this tab writing, and Write them from
   await expect(settings).toContainText("This device writes them", { timeout: 10_000 })
   await expect.poll(async () => await textOf(page, journal), { timeout: 10_000 }).toBe(ogJournal)
 })
+
+test("local cleanup is explicit and a newly discovered device disables it", async ({ page }) => {
+  await openFolder(page, og)
+  await page.getByRole("button", { name: "More" }).click()
+  await page.getByRole("menuitem", { name: "Settings" }).click()
+  const settings = page.getByRole("dialog", { name: "Settings" })
+  await settings.getByRole("tab", { name: "Version control" }).click()
+  const devices = settings.getByRole("region", { name: "Devices and history" })
+  const local = devices.getByRole("button", { name: "Keep this folder local" })
+  await local.click()
+  await expect(devices).toContainText("outside iCloud")
+  await local.click()
+  await expect(devices.getByRole("button", { name: "Use with sync" })).toBeVisible()
+  await writeOpfsFile(
+    page,
+    ogFolder,
+    "seen/web-phone.json",
+    JSON.stringify({
+      vv: {},
+      verified: [],
+      snapshots: [],
+    }),
+  )
+  await devices.getByRole("button", { name: "Check again" }).click()
+  await expect(devices).toContainText("web-phone")
+  await expect(local).toHaveCount(0)
+  const remove = devices.getByRole("button", { name: "Remove device" })
+  await remove.click()
+  await expect(devices).toContainText("stop waiting for this device")
+  await remove.click()
+  await expect(devices.getByRole("button", { name: "Restore device" })).toBeVisible()
+})

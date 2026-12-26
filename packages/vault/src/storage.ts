@@ -21,6 +21,7 @@ export const Entry = Data.taggedEnum<Entry>()
 export class Storage extends Context.Service<
   Storage,
   {
+    readonly exists?: (path: string) => Effect.Effect<boolean, StorageFailed>
     readonly list: (dir: string) => Effect.Effect<readonly Entry[], StorageFailed>
     readonly read: (path: string) => Effect.Effect<Uint8Array, StorageFailed | FileUnavailable>
     readonly write: (path: string, bytes: Uint8Array) => Effect.Effect<void, StorageFailed>

@@ -109,7 +109,11 @@ const writeFile = async (root: FileSystemDirectoryHandle, path: string, bytes: U
   const writable = await (await dir.getFileHandle(name, { create: true })).createWritable()
 
   try {
-    await writable.write(new Uint8Array(bytes))
+    await writable.write(
+      bytes.buffer instanceof ArrayBuffer
+        ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length)
+        : new Uint8Array(bytes),
+    )
     await writable.close()
   } catch (error) {
     await writable.abort().catch(() => {})
@@ -130,6 +134,26 @@ const removeFile = async (root: FileSystemDirectoryHandle, path: string) => {
 }
 
 export const directoryStorage = (root: FileSystemDirectoryHandle): Storage["Service"] => ({
+  exists: (path) =>
+    Effect.tryPromise({
+      try: async () => {
+        const { dirs, name } = split(path)
+
+        try {
+          const dir = await walk(root, dirs, false)
+          await dir.getFileHandle(name)
+
+          return true
+        } catch (error) {
+          if (nameOf(error) === "NotFoundError") {
+            return false
+          }
+
+          throw error
+        }
+      },
+      catch: failed(path),
+    }),
   list: (dir) =>
     Effect.tryPromise({ try: async () => await listDir(root, dir), catch: failed(dir) }),
   read: (path) =>

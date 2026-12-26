@@ -128,6 +128,8 @@ const InMemoryCore = CoreRpcs.toLayer(
       WatchChanges: () => Stream.empty,
       WatchMirror: () => Stream.empty,
       WriteFilesHere: () => Effect.void,
+      WatchSync: () => Stream.empty,
+      ChangeSync: () => Effect.void,
       CheckFiles: () => Effect.void,
     })
   }),

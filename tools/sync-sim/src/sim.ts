@@ -65,6 +65,7 @@ export interface SeedResult {
   readonly sameSnapshotFromTwoDevices: number
   readonly finalBlocks: number
   readonly restarts: number
+  readonly abruptRestarts: number
   readonly cpuMs: number
 }
 
@@ -507,8 +508,15 @@ export const runSeed = (cfg: SimConfig) =>
         return onDevice(d)(at(syncs, d).flush)
       })
 
+    let abruptRestarts = 0
+    const abrupt = (d: number) => graphs.full && at(opens, d) % 2 === 1
+
     const noteOp = (d: number) =>
       Effect.suspend(() => {
+        if (abrupt(d)) {
+          return flush(d)
+        }
+
         if (at(pendingOps, d) === 0) {
           firstOpAt[d] = sched.now
         }
@@ -613,7 +621,12 @@ export const runSeed = (cfg: SimConfig) =>
 
     const restartDevice = (d: number) =>
       Effect.gen(function* () {
-        yield* flush(d)
+        if (abrupt(d)) {
+          abruptRestarts++
+        } else {
+          yield* flush(d)
+        }
+
         yield* highWater
         const old = replica(d)
         closedPeers.push([old.peer, (yield* old.version)[old.peer] ?? 0])
@@ -861,6 +874,7 @@ export const runSeed = (cfg: SimConfig) =>
       snapshotsWritten,
       sameSnapshotFromTwoDevices,
       finalBlocks: yield* oracle.liveNodes,
+      abruptRestarts,
       restarts: opens.reduce((sum, n) => sum + n - 1, 0),
       cpuMs: Math.round(performance.now() - cpuStart),
     }

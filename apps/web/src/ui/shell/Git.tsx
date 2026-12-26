@@ -651,6 +651,7 @@ export const VersionControl = () => {
 
   return (
     <div className="git-settings">
+      <FilesWriter />
       <div {...logseq("seqno-git-tip")}>
         <p>
           If you have Logseq Sync enabled, you can view a page&apos;s edit history directly. This
@@ -688,7 +689,6 @@ export const VersionControl = () => {
         />
       </Row>
       <Seconds settings={current} />
-      <FilesWriter />
     </div>
   )
 }

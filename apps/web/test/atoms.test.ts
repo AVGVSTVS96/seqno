@@ -134,6 +134,8 @@ const FakeCore = CoreRpcs.toLayer(
       WatchSaveState: () => Stream.empty,
       WatchMirror: () => Stream.empty,
       WriteFilesHere: () => Effect.void,
+      WatchSync: () => Stream.empty,
+      ChangeSync: () => Effect.void,
       CheckFiles: () => Effect.void,
       WatchChanges: () => Stream.empty,
     })

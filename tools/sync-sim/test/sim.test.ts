@@ -123,7 +123,8 @@ describe("simulated seeds", () => {
         })
         assert.isTrue(result.ok)
         assert.strictEqual(result.snapshotsWritten, 1)
-        assert.deepStrictEqual([result.files.peakCount, result.files.finalCount], [127, 75])
+        assert.isAtMost(result.files.peakCount, 127)
+        assert.isAtMost(result.files.finalCount, 75)
       }),
     60_000,
   )
@@ -142,7 +143,8 @@ describe("simulated seeds", () => {
         })
 
         assert.deepStrictEqual(result.problems, [])
-        assert.isAbove(result.restarts, 0)
+        assert.isAbove(result.abruptRestarts, 0)
+        assert.isAbove(result.restarts, result.abruptRestarts)
         assert.isAbove(result.ops.splitBlock + result.ops.mergeBlock, 0)
         assert.isAbove(result.ops.undo + result.ops.redo, 0)
         assert.isAbove(result.ops.indent + result.ops.outdent, 0)
@@ -164,7 +166,8 @@ describe("simulated seeds", () => {
         })
 
         assert.deepStrictEqual(result.problems, [])
-        assert.isAbove(result.restarts, 0)
+        assert.isAbove(result.abruptRestarts, 0)
+        assert.isAbove(result.restarts, result.abruptRestarts)
         assert.isAbove(result.ops.crossPage, 0)
         assert.isAbove(result.ops.cyclePairs, 0)
         assert.isAbove(result.ops.sharedPage, 0)

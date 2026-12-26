@@ -9,6 +9,7 @@ export {
   type SeenDevice,
   type SyncReport,
   type VaultConfig,
+  type VaultChange,
 } from "./vault.ts"
 
 export { loroReplica, type Replica } from "./replica.ts"

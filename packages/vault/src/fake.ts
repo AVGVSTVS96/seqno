@@ -136,6 +136,7 @@ export const makeFakeCloud = (options: FakeCloudOptions): FakeCloud => {
     const view = viewOf(device)
 
     return {
+      exists: (path) => Effect.sync(() => view.has(path)),
       list: (dir) =>
         Effect.sync(() => {
           const prefix = `${dir}/`

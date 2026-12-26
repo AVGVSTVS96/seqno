@@ -2807,3 +2807,47 @@ body.seqno-pdf-open .app[data-left-open="true"] .main-container {
   color: var(--fg);
   font: inherit;
 }
+
+.graph-devices {
+  margin-bottom: var(--space-6);
+  font-size: var(--text-sm);
+}
+
+.graph-devices h3 {
+  margin: 0 0 var(--space-2);
+  font-weight: var(--weight-medium);
+}
+
+.graph-devices code {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
+  opacity: 0.75;
+}
+
+.graph-device,
+.device-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.graph-device {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.graph-device button {
+  flex-shrink: 0;
+}
+
+.history-warning {
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-notice);
+}
+
+.history-warning p {
+  margin-top: 0;
+}

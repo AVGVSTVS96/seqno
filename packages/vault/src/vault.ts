@@ -16,9 +16,10 @@ import {
   updatePath,
   updatesDir,
 } from "./layout.ts"
+import { Choice, Lineage, choose, combine } from "./history.ts"
+import { Member, membership } from "./membership.ts"
 import type { Replica } from "./replica.ts"
-import { Entry, Storage } from "./storage.ts"
-import type { StorageFailed } from "./storage.ts"
+import { Entry, Storage, StorageFailed } from "./storage.ts"
 import { covers, inspectBlob, isEmpty, join, Version } from "./version.ts"
 import type { BlobKind, Span } from "./version.ts"
 
@@ -34,6 +35,11 @@ export const SeenFile = Schema.Struct({
   verified: Schema.Array(Schema.String),
   snapshots: Schema.Array(Schema.Tuple([Schema.String, Version])),
   mirror: Schema.optionalKey(MirrorClaim),
+  members: Schema.optional(Schema.Array(Member)),
+  localOnly: Schema.optional(Schema.Boolean),
+  lineage: Schema.optional(Lineage),
+  choice: Schema.optional(Choice),
+  backup: Schema.optional(Schema.String),
 })
 
 export type SeenFile = typeof SeenFile.Type
@@ -50,7 +56,7 @@ export interface VaultConfig {
   readonly device: DeviceId
   readonly formerPeers?: readonly string[]
   readonly synced?: boolean
-  readonly members: readonly DeviceId[]
+  readonly members: readonly DeviceId[] | "discover"
   readonly compactAfterFiles: number
   readonly compactEvery: Duration.Input
 }
@@ -61,7 +67,18 @@ export interface SeenDevice {
   readonly mirror: MirrorClaim | null
 }
 
+export type VaultChange =
+  | { readonly _tag: "KeepHistory"; readonly root: string; readonly other: readonly string[] }
+  | { readonly _tag: "SetMember"; readonly device: DeviceId; readonly removed: boolean }
+  | { readonly _tag: "SetLocalOnly"; readonly enabled: boolean }
+
 export interface SyncReport {
+  readonly members: readonly Member[]
+  readonly localOnly: boolean
+  readonly updates: number
+  readonly unconfirmed: number
+  readonly follow: string | null
+  readonly backup: string | null
   readonly merged: readonly string[]
   readonly waiting: readonly string[]
   readonly foreign: readonly string[]
@@ -80,9 +97,12 @@ export class Vault extends Context.Service<
     readonly writeUpdate: (
       bytes: Uint8Array,
     ) => Effect.Effect<string, UpdateRejected | StorageFailed>
-    readonly sync: (replica: Replica) => Effect.Effect<SyncReport, StorageFailed>
+    readonly sync: (
+      replica: Replica,
+      change?: VaultChange,
+    ) => Effect.Effect<SyncReport, StorageFailed>
     readonly setMirror: (claim: MirrorClaim) => Effect.Effect<void>
-    readonly abandon: Effect.Effect<void, StorageFailed>
+    readonly follow: (replica: Replica, root: string) => Effect.Effect<void, StorageFailed>
   }
 >()("@seqno/vault/Vault") {}
 
@@ -115,6 +135,12 @@ const lineageOf = (replica: Replica) =>
   })
 
 const given: SyncReport = {
+  members: [],
+  localOnly: false,
+  updates: 0,
+  unconfirmed: 0,
+  follow: null,
+  backup: null,
   merged: [],
   waiting: [],
   foreign: [],
@@ -180,6 +206,9 @@ const make = (config: VaultConfig) =>
           .toSorted((a, b) => byName.compare(a.key, b.key)),
       )
 
+    const roster = membership(me)
+    const discover = config.members === "discover"
+
     const listUpdates = Effect.flatMap(storage.list(updatesDir), (entries) =>
       Effect.map(
         Effect.forEach(entries.filter(Entry.$is("Directory")), (entry) => {
@@ -187,7 +216,17 @@ const make = (config: VaultConfig) =>
 
           return Option.match(deviceOfDir(listed.name), {
             onNone: () => Effect.succeed([]),
-            onSome: (device) => filesIn(`${updatesDir}/${listed.raw}`, `${updatesDir}/${device}`),
+            onSome: (device) =>
+              Effect.map(
+                filesIn(`${updatesDir}/${listed.raw}`, `${updatesDir}/${device}`),
+                (files) => {
+                  if (discover && files.some((file) => isUpdateName(file.name))) {
+                    roster.include(device)
+                  }
+
+                  return files
+                },
+              ),
           })
         }),
         (dirs) => dirs.flat().filter((file) => isUpdateName(file.name)),
@@ -238,12 +277,37 @@ const make = (config: VaultConfig) =>
         (expected) => expected.includes(originalName(name)),
       )
 
-    const local = config.synced === false
+    let localOnly = false
+    let first = true
+    let preferred: string | undefined
+    let choice: Choice | undefined
+    let backup: string | undefined
+    const alternatives = new Map<string, readonly string[]>()
+
+    const local = () => config.synced === false || localOnly
 
     const confirmed = (name: string) =>
-      (local && checked.has(name)) ||
+      (local() && checked.has(name)) ||
       (!mine.has(originalName(name)) && verified.has(name)) ||
       [...acks].some(([device, ack]) => device !== me && ack.verified.has(name))
+
+    const occupied = (path: string) => {
+      const { exists } = storage
+
+      if (exists === undefined) {
+        return Effect.map(filesIn(myUpdates, myUpdates), (files) =>
+          files.some((file) => file.key === path),
+        )
+      }
+
+      const stub = `${myUpdates}/.${path.slice(myUpdates.length + 1)}.icloud`
+
+      return Effect.flatMap(exists(path), (present) =>
+        present ? Effect.succeed(true) : exists(stub),
+      )
+    }
+
+    const uncertain = new Set<string>()
 
     const writeUpdate = (bytes: Uint8Array) =>
       lock.withPermits(1)(
@@ -269,13 +333,34 @@ const make = (config: VaultConfig) =>
           }
 
           const path = updatePath(me, author, start[author] ?? 0)
-          const existing = yield* filesIn(myUpdates, myUpdates)
+          const existing = yield* occupied(path)
+          let saved = false
 
-          if (existing.some((file) => file.key === path)) {
-            return yield* new UpdateRejected({ reason: `${path} already exists` })
+          if (existing) {
+            const before = yield* storage.read(path).pipe(
+              Effect.map(Option.some),
+              Effect.catchTag("FileUnavailable", () => Effect.succeedNone),
+            )
+
+            saved =
+              Option.isSome(before) &&
+              before.value.length === bytes.length &&
+              before.value.every((byte, index) => byte === bytes[index])
+
+            if (
+              !saved &&
+              !(uncertain.has(path) && Option.isSome(before) && before.value.length === 0)
+            ) {
+              return yield* new UpdateRejected({ reason: `${path} already exists` })
+            }
           }
 
-          yield* storage.write(path, bytes)
+          if (!saved) {
+            uncertain.add(path)
+            yield* storage.write(path, bytes)
+          }
+
+          uncertain.delete(path)
           spans.set(path, meta.value.span)
           consumed.add(path)
 
@@ -283,7 +368,10 @@ const make = (config: VaultConfig) =>
         }),
       )
 
-    const sync = (replica: Replica): Effect.Effect<SyncReport, StorageFailed> =>
+    const sync = (
+      replica: Replica,
+      change?: VaultChange,
+    ): Effect.Effect<SyncReport, StorageFailed> =>
       lock.withPermits(1)(
         Effect.gen(function* () {
           if (state.abandoned) {
@@ -301,7 +389,9 @@ const make = (config: VaultConfig) =>
           const listedBy = new Map<string, DeviceId>()
 
           const devices: SeenDevice[] = []
+
           let unread = 0
+          let unreadOwn = false
 
           for (const file of seenFiles) {
             const device = deviceOfSeen(file.name)
@@ -310,16 +400,35 @@ const make = (config: VaultConfig) =>
               continue
             }
 
+            if (discover) {
+              roster.include(device.value)
+            }
+
             const seen = Option.flatMap(yield* readBytes(file), (bytes) =>
               decodeSeen(decoder.decode(bytes)),
             )
 
             if (Option.isNone(seen)) {
               unread++
+              unreadOwn ||= device.value === me
               continue
             }
 
+            if (discover) {
+              roster.hear(seen.value.members ?? [])
+
+              if (seen.value.choice !== undefined) {
+                choice = combine(choice, seen.value.choice)
+              }
+            }
+
             if (originalName(file.name) === file.name) {
+              if (device.value === me && discover && first) {
+                localOnly = seen.value.localOnly === true
+                preferred = seen.value.lineage
+                backup = seen.value.backup
+              }
+
               if (
                 device.value === me &&
                 Option.isNone(state.mirror) &&
@@ -368,6 +477,20 @@ const make = (config: VaultConfig) =>
             acks.set(device.value, ack)
           }
 
+          first = false
+
+          if (discover) {
+            roster.setRemoved(me, false)
+
+            if (change?._tag === "SetMember") {
+              roster.setRemoved(change.device, change.removed)
+            }
+          }
+
+          const members = discover ? roster.all() : []
+          const alone = discover && members.length === 1 && unread === 0
+          localOnly = alone && (change?._tag === "SetLocalOnly" ? change.enabled : localOnly)
+
           const settle = (file: Listed, bytes: Uint8Array, vv: Version) =>
             Effect.gen(function* () {
               snapshotVersions.set(file.name, vv)
@@ -382,6 +505,7 @@ const make = (config: VaultConfig) =>
               }
             })
 
+          preferred ??= choice?.root
           const direct = !state.merged && isEmpty(yield* replica.version)
           const tried = new Set<string>()
 
@@ -405,6 +529,21 @@ const make = (config: VaultConfig) =>
               if (Option.isNone(bytes)) {
                 waiting.push(file.key)
                 continue
+              }
+
+              if (preferred !== undefined) {
+                const meta = inspectBlob(bytes.value)
+
+                if (Option.isNone(meta) || meta.value.kind !== "snapshot") {
+                  waiting.push(file.key)
+                  continue
+                }
+
+                if ((meta.value.span.end[preferred] ?? 0) === 0) {
+                  yield* settle(file, bytes.value, meta.value.span.end)
+                  inHand.set(file.name, [file, bytes.value])
+                  continue
+                }
               }
 
               const restored = yield* replica.restore(bytes.value)
@@ -442,8 +581,17 @@ const make = (config: VaultConfig) =>
             inHand.set(file.name, [file, blob.value.bytes])
           }
 
-          const foreign: string[] = []
+          const foreign = new Set<string>()
           const foreignRoots = new Set<string>()
+
+          const exclude = (key: string, roots: readonly string[]) => {
+            foreign.add(key)
+            alternatives.set(key, roots)
+
+            for (const root of roots) {
+              foreignRoots.add(root)
+            }
+          }
 
           const mergeAll = (offered: ReadonlyArray<readonly [Listed, Uint8Array]>) =>
             Effect.gen(function* () {
@@ -467,6 +615,7 @@ const make = (config: VaultConfig) =>
 
               const lineage =
                 (yield* lineageOf(replica)) ??
+                preferred ??
                 (isEmpty(have)
                   ? (rooted
                       .toSorted((a, b) => Number(b.own) - Number(a.own) || b.size - a.size)
@@ -492,13 +641,12 @@ const make = (config: VaultConfig) =>
                 )
 
                 if (!allowed) {
-                  foreign.push(file.key)
-
-                  for (const root of found) {
-                    if (root.imported && root.peer !== lineage) {
-                      foreignRoots.add(root.peer)
-                    }
-                  }
+                  exclude(
+                    file.key,
+                    found
+                      .filter((root) => root.imported && root.peer !== lineage)
+                      .map((root) => root.peer),
+                  )
                 }
 
                 return allowed
@@ -554,6 +702,13 @@ const make = (config: VaultConfig) =>
               continue
             }
 
+            const known = alternatives.get(file.key)
+
+            if (known !== undefined) {
+              exclude(file.key, known)
+              continue
+            }
+
             const blob = yield* fetchBlob(file, "update")
 
             if (Option.isNone(blob)) {
@@ -585,6 +740,13 @@ const make = (config: VaultConfig) =>
 
           if (updatesWaiting === 0) {
             for (const [file, vv] of live()) {
+              const known = alternatives.get(file.key)
+
+              if (known !== undefined) {
+                exclude(file.key, known)
+                continue
+              }
+
               if (covers(yield* replica.version, vv)) {
                 continue
               }
@@ -593,6 +755,7 @@ const make = (config: VaultConfig) =>
               const bytes = held === undefined ? yield* readBytes(file) : Option.some(held[1])
 
               if (Option.isNone(bytes)) {
+                waiting.push(file.key)
                 continue
               }
 
@@ -607,8 +770,48 @@ const make = (config: VaultConfig) =>
           const version = yield* replica.version
           const present = new Set(snapshots.map((file) => file.name))
 
+          const lineage = discover ? yield* lineageOf(replica) : null
+          const unavailable = preferred !== undefined && (version[preferred] ?? 0) === 0
+
+          if (unavailable) {
+            waiting.push(`history ${preferred}`)
+          }
+
+          if (lineage !== null) {
+            preferred = lineage
+          }
+
+          const unresolved = [...foreignRoots].filter(
+            (root) => choice?.replaced.includes(root) !== true,
+          )
+
+          const behind = live().some(([file, vv]) => !foreign.has(file.key) && !covers(version, vv))
+
+          if (
+            discover &&
+            change?._tag === "KeepHistory" &&
+            lineage === change.root &&
+            !unavailable &&
+            !behind &&
+            waiting.length === 0 &&
+            unread === 0 &&
+            unresolved.length > 0 &&
+            unresolved.length === change.other.length &&
+            unresolved.every((root) => change.other.includes(root))
+          ) {
+            choice = choose(choice, lineage, unresolved, true)
+          }
+
+          const follow =
+            lineage !== null && choice?.replaced.includes(lineage) === true ? choice.root : null
+
           const seen = encodeSeen({
             vv: version,
+            members: discover ? members : undefined,
+            localOnly: discover ? localOnly : undefined,
+            lineage: lineage ?? undefined,
+            choice,
+            backup,
             verified: [...verified].filter((name) => present.has(name)).toSorted(),
             snapshots: [...present]
               .filter((name) => mine.has(originalName(name)))
@@ -617,26 +820,62 @@ const make = (config: VaultConfig) =>
             ...Option.match(state.mirror, { onNone: () => ({}), onSome: (mirror) => ({ mirror }) }),
           })
 
-          if (seen !== state.lastSeen) {
+          if (isEmpty(version)) {
+            for (const device of devices) {
+              if (!isEmpty(device.vv)) {
+                waiting.push(seenPath(device.device))
+              }
+            }
+
+            if (merged.length > 0) {
+              waiting.push(...merged)
+            }
+          }
+
+          if (
+            !unavailable &&
+            seen !== state.lastSeen &&
+            !unreadOwn &&
+            !(isEmpty(version) && (unread > 0 || waiting.length > 0))
+          ) {
             yield* storage.write(seenPath(me), encoder.encode(seen))
             state.lastSeen = seen
           }
 
-          const behind = live().some(([, vv]) => !covers(version, vv))
           const now = yield* Clock.currentTimeMillis
 
           const rested = Option.match(state.lastSnapshotAt, {
             onNone: () => true,
-            onSome: (at) => now < at || now - at >= Duration.toMillis(config.compactEvery),
+            onSome: (at) =>
+              local() || now < at || now - at >= Duration.toMillis(config.compactEvery),
           })
 
-          if (updatesWaiting === 0 && !behind && rested) {
+          const unconfirmed = live().filter(
+            ([file]) => mine.has(originalName(file.name)) && !confirmed(file.name),
+          ).length
+
+          const complete =
+            !unavailable &&
+            !behind &&
+            waiting.length === 0 &&
+            unread === 0 &&
+            follow === null &&
+            [...foreignRoots].every((root) => choice?.replaced.includes(root) === true)
+
+          if (
+            updatesWaiting === 0 &&
+            !behind &&
+            !unavailable &&
+            follow === null &&
+            rested &&
+            !(alone && unconfirmed > 0)
+          ) {
             const newest = live().reduce<Version>((acc, [, vv]) => join(acc, vv), {})
 
             const uncovered = updates.filter((file) => {
               const span = spans.get(file.key)
 
-              return span === undefined || !covers(newest, span.end)
+              return span !== undefined && covers(version, span.end) && !covers(newest, span.end)
             }).length
 
             if (uncovered >= config.compactAfterFiles) {
@@ -647,7 +886,7 @@ const make = (config: VaultConfig) =>
               if (Option.isSome(meta) && !present.has(name)) {
                 yield* storage.write(snapshotPath(name), bytes)
                 mine.add(name)
-                checked.add(name)
+
                 snapshotVersions.set(name, meta.value.span.end)
                 state.lastSnapshotAt = Option.some(now)
                 written.push(snapshotPath(name))
@@ -655,9 +894,16 @@ const make = (config: VaultConfig) =>
             }
           }
 
-          const witnesses = live().filter(([file]) => confirmed(file.name))
+          const witnesses = live().filter(
+            ([file, vv]) => !foreign.has(file.key) && confirmed(file.name) && covers(version, vv),
+          )
 
-          const memberAcks = config.members.map((member) =>
+          const voters =
+            config.members === "discover"
+              ? members.filter((member) => !member.removed).map((member) => member.device)
+              : config.members
+
+          const memberAcks = voters.map((member) =>
             member === me ? version : (acks.get(member)?.vv ?? {}),
           )
 
@@ -677,7 +923,7 @@ const make = (config: VaultConfig) =>
             const acked = memberAcks.every((ack) => covers(ack, span.end))
             const witnessed = witnesses.some(([, vv]) => covers(vv, span.end))
 
-            if (acked && witnessed) {
+            if (acked && witnessed && complete) {
               yield* remove(file)
             }
           }
@@ -694,23 +940,32 @@ const make = (config: VaultConfig) =>
                 (!covers(vv, w) || other.name > file.name),
             )
 
-            if (above) {
+            if (above && complete && memberAcks.every((ack) => covers(ack, vv))) {
               yield* remove(file)
             }
           }
 
           for (const file of seenFiles) {
-            if (isSeenConflictOf(me, file.name)) {
+            if (isSeenConflictOf(me, file.name) && !unreadOwn) {
               yield* remove(file)
             }
           }
 
           return {
+            members,
+            localOnly,
+            updates:
+              updates.length - deleted.filter((file) => file.startsWith(`${updatesDir}/`)).length,
+            unconfirmed,
             merged,
             waiting,
-            foreign,
-            foreignRoots: [...foreignRoots],
-            devices,
+            foreign: [...foreign],
+            foreignRoots: [...foreignRoots].filter(
+              (root) => choice?.replaced.includes(root) !== true,
+            ),
+            follow,
+            backup: backup ?? null,
+            devices: devices.filter((device) => !roster.removed(device.device)),
             unread,
             behind,
             written,
@@ -724,27 +979,68 @@ const make = (config: VaultConfig) =>
         state.mirror = Option.some(claim)
       })
 
-    const abandon = lock.withPermits(1)(
-      Effect.gen(function* () {
-        const own = (yield* listUpdates).filter((file) => file.key.startsWith(`${myUpdates}/`))
-        const snapshots = (yield* listSnapshots).filter((file) => mine.has(originalName(file.name)))
+    const follow = (replica: Replica, root: string) =>
+      lock.withPermits(1)(
+        Effect.gen(function* () {
+          const previous = decodeSeen(state.lastSeen)
+          const lineage = yield* lineageOf(replica)
 
-        const seen = (yield* filesIn(seenDir, seenDir)).filter(
-          (file) => originalName(file.name) === `${me}.json`,
-        )
+          if (
+            lineage === null ||
+            lineage === root ||
+            Option.isNone(previous) ||
+            ![...alternatives.values()].some((roots) => roots.includes(root))
+          ) {
+            return yield* new StorageFailed({
+              path: seenPath(me),
+              reason: "The selected history is not available yet.",
+            })
+          }
 
-        yield* Effect.forEach(
-          [...own, ...snapshots, ...seen],
-          (file) => storage.remove(file.path),
-          {
-            discard: true,
-          },
-        )
-        state.abandoned = true
-      }),
-    )
+          const next = choice?.root === root ? choice : choose(choice, root, [lineage], false)
 
-    return Vault.of({ device: me, writeUpdate, sync, setMirror, abandon })
+          if (next.root !== root) {
+            return yield* new StorageFailed({
+              path: seenPath(me),
+              reason: "The selected history changed. Try again.",
+            })
+          }
+
+          const bytes = yield* replica.snapshot
+          const name = yield* Effect.promise(async () => await snapshotName(me, bytes))
+          const path = `snapshots/recovery/${me}/${name}`
+          yield* storage.write(path, bytes)
+
+          const copy = yield* storage
+            .read(path)
+            .pipe(
+              Effect.mapError(
+                () => new StorageFailed({ path, reason: "Could not read the recovery snapshot." }),
+              ),
+            )
+
+          if (copy.length !== bytes.length || !copy.every((byte, index) => byte === bytes[index])) {
+            return yield* new StorageFailed({
+              path,
+              reason: "Could not verify the recovery snapshot.",
+            })
+          }
+
+          const seen = encodeSeen({
+            ...previous.value,
+            vv: {},
+            mirror: { claim: 0, version: {} },
+            lineage: root,
+            choice: next,
+            backup: path,
+          })
+
+          yield* storage.write(seenPath(me), encoder.encode(seen))
+          state.abandoned = true
+        }),
+      )
+
+    return Vault.of({ device: me, writeUpdate, sync, setMirror, follow })
   })
 
 export const layer = (config: VaultConfig): Layer.Layer<Vault, never, Storage> =>

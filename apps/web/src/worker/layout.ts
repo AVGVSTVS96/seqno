@@ -16,13 +16,17 @@ export class LayoutUnreadable extends Data.TaggedError("LayoutUnreadable")<{
 export const within = (storage: Storage["Service"], dir: string): Storage["Service"] => {
   const at = (path: string) => (path === "" ? dir : `${dir}/${path}`)
 
-  return {
+  const { exists } = storage
+
+  const nested: Storage["Service"] = {
     list: (path) => storage.list(at(path)),
     read: (path) => storage.read(at(path)),
     write: (path, bytes) => storage.write(at(path), bytes),
     remove: (path) => storage.remove(at(path)),
     download: (path) => storage.download(at(path)),
   }
+
+  return exists === undefined ? nested : { ...nested, exists: (path) => exists(at(path)) }
 }
 
 export const filesUnder = (

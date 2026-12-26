@@ -7,6 +7,7 @@ import { Option } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import type { AtomRegistry } from "effect/reactivity"
 import { logseq, names } from "@seqno/dom"
+import { HistoryNotice } from "./Devices.tsx"
 
 interface Notice {
   readonly id: number
@@ -160,6 +161,7 @@ export const Notices = () => {
 
   return (
     <output {...logseq("notices")} aria-live="polite">
+      <HistoryNotice />
       <ImportReport />
       <MirrorReport />
       <CheckingUpdates />

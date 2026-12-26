@@ -86,7 +86,13 @@ export const openWriters = (options: {
           mine.version = own.mirror.version
         }
 
-        const settled = report.unread === 0 && report.waiting.length === 0
+        const settled =
+          report.unread === 0 &&
+          report.waiting.length === 0 &&
+          !report.behind &&
+          report.follow === null &&
+          !split(me, lineage, report)
+
         const picked = pickWriter(me, report.devices, lineage)
         mine.highest = picked.highest
 
@@ -141,6 +147,18 @@ export const staleSince = (own: Option.Option<Version>, previous: Option.Option<
 const opsOf = (vv: Readonly<Record<string, number>>) =>
   Object.values(vv).reduce((sum, ops) => sum + ops, 0)
 
+const split = (me: DeviceId, root: string | null, report: SyncReport) => {
+  const others = report.devices.filter((one) => one.device !== me)
+
+  return (
+    root !== null &&
+    others.some((device) => (device.vv[root] ?? 0) > 0) &&
+    report.foreignRoots.some(
+      (other) => others.filter((device) => (device.vv[other] ?? 0) > 0).length > 1,
+    )
+  )
+}
+
 export const outweighed = (
   me: DeviceId,
   root: string,
@@ -158,15 +176,25 @@ export const outweighed = (
   const [alongside] = weight(root)
   const mine = [1, opsOf(Object.fromEntries(own))] as const
 
-  return (
-    alongside === 0 &&
-    report.foreignRoots.some((other) => {
-      const [count, ops] = weight(other)
+  if (alongside > 0) {
+    return null
+  }
 
-      return (
-        count > mine[0] ||
-        (count === mine[0] && (ops > mine[1] || (ops === mine[1] && other < root)))
-      )
-    })
-  )
+  const [winner] = report.foreignRoots
+    .map((other) => ({ root: other, weight: weight(other) }))
+    .toSorted(
+      (a, b) =>
+        b.weight[0] - a.weight[0] || b.weight[1] - a.weight[1] || (a.root < b.root ? -1 : 1),
+    )
+
+  if (winner === undefined) {
+    return null
+  }
+
+  const [count, ops] = winner.weight
+
+  return count > mine[0] ||
+    (count === mine[0] && (ops > mine[1] || (ops === mine[1] && winner.root < root)))
+    ? winner.root
+    : null
 }

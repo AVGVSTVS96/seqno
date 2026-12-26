@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises"
+import { lstat, mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 import { Effect, Layer } from "effect"
 import { Entry, FileUnavailable, Storage, StorageFailed } from "./storage.ts"
@@ -44,6 +44,23 @@ const readEntries = async (path: string) => {
 }
 
 export const nodeStorage = (root: string): Storage["Service"] => ({
+  exists: (path) =>
+    Effect.tryPromise({
+      try: async () => {
+        try {
+          await lstat(join(root, path))
+
+          return true
+        } catch (error) {
+          if (isMissing(error)) {
+            return false
+          }
+
+          throw error
+        }
+      },
+      catch: failed(path),
+    }),
   list: (dir) =>
     Effect.tryPromise({
       try: async () => {
@@ -65,7 +82,7 @@ export const nodeStorage = (root: string): Storage["Service"] => ({
     }),
   read: (path) =>
     Effect.tryPromise({
-      try: async () => new Uint8Array(await readFile(join(root, path))),
+      try: async () => await readFile(join(root, path)),
       catch: (cause) =>
         isMissing(cause) ? new FileUnavailable({ path, reason: "missing" }) : failed(path)(cause),
     }),

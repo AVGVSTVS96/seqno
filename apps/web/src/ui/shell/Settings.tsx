@@ -12,6 +12,7 @@ import { revision } from "../../version.ts"
 import { SettingSwitch, ThemeChoices, themeLabelOf } from "./Appearance.tsx"
 import { AccentColorList } from "./AccentColors.tsx"
 import { Keys } from "./Keys.tsx"
+import { Devices } from "./Devices.tsx"
 import { VersionControl } from "./Git.tsx"
 import { closeDialogOf, Dialog } from "./popover.tsx"
 import { ShortcutList } from "./ShortcutList.tsx"
@@ -148,7 +149,12 @@ export const Settings = () => {
         {Match.value(tab).pipe(
           Match.when("general", () => <General />),
           Match.when("keymap", () => <ShortcutList />),
-          Match.when("version-control", () => <VersionControl />),
+          Match.when("version-control", () => (
+            <>
+              <Devices />
+              <VersionControl />
+            </>
+          )),
           Match.exhaustive,
         )}
       </div>

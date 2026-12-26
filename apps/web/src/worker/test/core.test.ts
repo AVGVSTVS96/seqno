@@ -1176,6 +1176,38 @@ describe("the core worker on the real graph, vault and index", () => {
     }),
   )
 
+  it.effect("a broken edit log cannot be replaced with a fresh import or an empty journal", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* emptyFolder
+        const disk = nodeStorage(root)
+        const path = "updates/phone/123-0.loro"
+
+        if (layout === "TreePerPage") {
+          yield* disk.write("edit-log/layout", new TextEncoder().encode("tree-per-page\n"))
+        }
+
+        const log = nodeStorage(logOf(root))
+        yield* log.write(path, new Uint8Array([1, 2, 3]))
+        yield* disk.write("pages/Plan.md", new TextEncoder().encode("- still here"))
+        const core = yield* coreOn(root)
+        const error = yield* Effect.flip(core.OpenGraph({ graph: "og" }))
+        assert.strictEqual(error._tag, "GraphUnavailable")
+
+        if (error._tag === "GraphUnavailable") {
+          assert.include(error.reason, path)
+        }
+
+        assert.deepStrictEqual(yield* log.list("updates/laptop"), [])
+        assert.deepStrictEqual(yield* log.list("seen"), [])
+        assert.strictEqual(
+          new TextDecoder().decode(yield* disk.read("pages/Plan.md")),
+          "- still here",
+        )
+      }),
+    ),
+  )
+
   it.effect("save state follows each edit to disk, and a failing write shows its reason", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1217,6 +1249,8 @@ describe("the core worker on the real graph, vault and index", () => {
           reason: "the disk is full",
         })
         full.now = false
+        yield* TestClock.adjust("2 seconds")
+        assert.deepStrictEqual(yield* reach("Saved"), { _tag: "Saved" })
         yield* type("kept ")
         assert.deepStrictEqual(yield* reach("Saved"), { _tag: "Saved" })
 

@@ -509,6 +509,10 @@ const CoreHandlers = CoreRpcs.toLayer(
         ),
       WatchMirror: (_, { client }) =>
         following(client.id, (session) => SubscriptionRef.changes(session.mirror.status)),
+      WatchSync: (_, { client }) =>
+        following(client.id, (session) => SubscriptionRef.changes(session.syncStatus)),
+      ChangeSync: ({ action }, { client }) =>
+        Effect.flatMap(current(client.id), (session) => session.changeSync(action)),
       WriteFilesHere: (_, { client }) =>
         Effect.flatMap(current(client.id), (session) => session.writeFilesHere),
       CheckFiles: (_, { client }) =>

@@ -1,6 +1,6 @@
 import { Clock, Effect, Latch, Layer, Option, PubSub, Semaphore, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
-import { LoroDoc, VersionVector } from "loro-crdt"
+import { LoroDoc } from "loro-crdt"
 import { importMessage } from "@seqno/domain"
 import type { Block, BlockId, Command, GraphEvent, PageId } from "@seqno/domain"
 import { BlockNotFound, CommandRejected, PageNotFound } from "@seqno/rpc"
@@ -24,6 +24,7 @@ import {
   typedInOneBlock,
 } from "../graph.ts"
 import type { GraphSource, LocalUpdate } from "../graph.ts"
+import { openFlush } from "../flush.ts"
 import { histories } from "../history.ts"
 import type { Place, Recorder } from "../history.ts"
 import { readBlock } from "../tree.ts"
@@ -122,11 +123,9 @@ const make = (source: GraphSource) =>
 
     const pubsub = yield* PubSub.unbounded<GraphEvent>()
     const lock = yield* Semaphore.make(1)
-    const flushing = yield* Semaphore.make(1)
+    const persistence = yield* openFlush(doc, source.peer, lock)
     const filled = yield* Latch.make(false)
     const serial = lock.withPermits(1)
-    const peer = doc.peerIdStr
-    let flushed = doc.oplogVersion().get(peer) ?? 0
     const loaded = new Set<PageId>()
 
     const repair = Effect.sync(() => {
@@ -340,12 +339,10 @@ const make = (source: GraphSource) =>
         }),
       )
 
-    const ownCounter = () => doc.oplogVersion().get(peer) ?? 0
-
     const importing = (updates: readonly Uint8Array[]) =>
       Effect.suspend(() => {
         listen()
-        const caughtUp = ownCounter() === flushed
+        const caughtUp = persistence.caughtUp()
 
         return importAll(updates).pipe(
           Effect.tap(() =>
@@ -353,7 +350,7 @@ const make = (source: GraphSource) =>
               trees.relist()
 
               if (caughtUp) {
-                flushed = ownCounter()
+                persistence.restored()
               }
             }),
           ),
@@ -381,7 +378,7 @@ const make = (source: GraphSource) =>
             ),
             Effect.andThen((reached) =>
               Effect.sync(() => {
-                flushed = ownCounter()
+                persistence.restored()
                 trees.relist()
                 repairUnseen(trees, () => {
                   doc.commit({ origin: REPAIRED })
@@ -494,35 +491,6 @@ const make = (source: GraphSource) =>
         )
       })
 
-    const flush = <E, R>(write: (update: LocalUpdate) => Effect.Effect<void, E, R>) =>
-      flushing.withPermits(1)(
-        Effect.gen(function* () {
-          const update = yield* serial(
-            Effect.sync(() => {
-              const version = doc.oplogVersion()
-              const end = version.get(peer) ?? 0
-
-              if (end === flushed) {
-                return Option.none<LocalUpdate>()
-              }
-
-              const from = version.toJSON()
-              from.set(peer, flushed)
-              const bytes = doc.export({ mode: "update", from: VersionVector.parseJSON(from) })
-
-              return Option.some({ peer: source.peer, start: flushed, end, bytes })
-            }),
-          )
-
-          if (Option.isSome(update)) {
-            yield* write(update.value)
-            flushed = update.value.end
-          }
-
-          return update
-        }),
-      )
-
     return Graph.of({
       pages,
       page,
@@ -544,7 +512,7 @@ const make = (source: GraphSource) =>
       load,
       seed,
       events: Stream.fromPubSub(pubsub),
-      flush,
+      flush: persistence.flush,
       snapshot: serial(Effect.sync(() => doc.export({ mode: "snapshot" }))),
       version: serial(Effect.sync(() => new Map(doc.oplogVersion().toJSON()))),
       changedSince: (version) => serial(Effect.sync(() => changedSince(trees, version))),

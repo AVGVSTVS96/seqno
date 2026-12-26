@@ -2,7 +2,6 @@ import {
   Cause,
   Clock,
   Context,
-  Schedule,
   Effect,
   Exit,
   Latch,
@@ -36,9 +35,9 @@ import {
   parseConfig,
   refsIn,
 } from "@seqno/interop"
-import type { SkippedFile } from "@seqno/rpc"
-import { Storage, Vault, layer as vaultLayer } from "@seqno/vault"
-import type { StorageFailed } from "@seqno/vault"
+import type { SkippedFile, SyncAction, SyncStatus } from "@seqno/rpc"
+import type { SyncReport, VaultChange } from "@seqno/vault"
+import { Storage, StorageFailed, Vault, covers, layer as vaultLayer } from "@seqno/vault"
 import { openAssetFiles } from "./assets.ts"
 import type { AssetFiles } from "./assets.ts"
 import { openAppFiles } from "./files.ts"
@@ -83,6 +82,8 @@ export interface Session {
   readonly rebuildIndex: Effect.Effect<void>
   readonly setConfigFlag: (key: string, value: boolean) => Effect.Effect<void, StorageFailed>
   readonly mirror: Mirror
+  readonly syncStatus: SubscriptionRef.SubscriptionRef<SyncStatus>
+  readonly changeSync: (action: SyncAction) => Effect.Effect<void>
   readonly writeFilesHere: Effect.Effect<void>
   readonly gaveWay: Effect.Effect<void>
   readonly closing: Effect.Effect<void>
@@ -274,7 +275,7 @@ export const openSession = (place: GraphPlace) =>
         device,
         formerPeers,
         synced: place.synced,
-        members: [device],
+        members: place.synced ? "discover" : [device],
         compactAfterFiles: 100,
         compactEvery: place.synced ? "1 hour" : 0,
       }).pipe(Layer.provide(storage)),
@@ -314,7 +315,7 @@ export const openSession = (place: GraphPlace) =>
 
     const indexing = yield* Semaphore.make(1)
     const quiet = yield* Latch.make(false)
-    const recording = { pending: 0 }
+    const recording = { pending: 0, switching: false }
     const sinceSave = { pages: new Set<PageId>(), rewritten: 0 }
     const costs = { pageMs: Option.none<number>(), saveMs: Option.none<number>() }
 
@@ -346,7 +347,11 @@ export const openSession = (place: GraphPlace) =>
         recording.pending += 1
 
         return indexing.withPermits(1)(
-          Effect.tap(change, (events) => indexEvents(events, client ?? null)),
+          Effect.suspend(() =>
+            recording.switching
+              ? Effect.interrupt
+              : Effect.tap(change, (events) => indexEvents(events, client ?? null)),
+          ),
         )
       }).pipe(
         Effect.ensuring(
@@ -597,6 +602,8 @@ export const openSession = (place: GraphPlace) =>
 
     const save = graph.flush((update) => vault.writeUpdate(update.bytes))
 
+    let retryDelay = 1000
+
     const saveNow = Effect.gen(function* () {
       yield* unsaved.close
       const at = yield* saving.started
@@ -605,7 +612,11 @@ export const openSession = (place: GraphPlace) =>
       if (Exit.isFailure(exit)) {
         yield* Effect.logError(exit.cause)
         yield* saving.failed(reasonOf(Cause.squash(exit.cause)))
+        yield* Effect.raceFirst(unsaved.await, Effect.sleep(retryDelay))
+        retryDelay = Math.min(30_000, retryDelay * 2)
+        yield* unsaved.open
       } else {
+        retryDelay = 1000
         yield* saving.saved(at)
       }
     })
@@ -625,6 +636,19 @@ export const openSession = (place: GraphPlace) =>
 
     const gaveWay = yield* Latch.make(false)
     const synced = yield* vault.sync(replica)
+
+    if (
+      (yield* graph.version).size === 0 &&
+      (synced.waiting.length > 0 || synced.unread > 0 || synced.behind)
+    ) {
+      const path = synced.waiting[0] ?? "seen"
+
+      return yield* new StorageFailed({
+        path,
+        reason: `The edit history is incomplete. Download or restore ${path} and reopen this folder. Your page files are unchanged.`,
+      })
+    }
+
     yield* writers.heard(synced, yield* lineage)
     let importedFiles: readonly SkippedFile[] | undefined
 
@@ -656,6 +680,49 @@ export const openSession = (place: GraphPlace) =>
 
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(unsaved.await, saveNow)))
     const mayWrite = Effect.map(SubscriptionRef.get(writers.state), (state) => state.mayWrite)
+
+    const statusOf = (report: SyncReport) =>
+      Effect.gen(function* () {
+        const version = Object.fromEntries(yield* graph.version)
+
+        const problem =
+          report.unread > 0
+            ? "Some device records are unavailable. Download the seen folder and try again."
+            : report.behind
+              ? "A newer snapshot has not finished loading."
+              : null
+
+        return {
+          device,
+          members: report.members.map((member) => ({
+            device: member.device,
+            removed: member.removed,
+            separate:
+              member.device !== device &&
+              report.devices.some(
+                (other) =>
+                  other.device === member.device &&
+                  report.foreignRoots.some((root) => (other.vv[root] ?? 0) > 0),
+              ),
+
+            caughtUp:
+              member.device === device ||
+              report.devices.some(
+                (other) => member.device === other.device && covers(other.vv, version),
+              ),
+          })),
+          lineage: yield* lineage,
+          alternatives: report.foreignRoots,
+          localOnly: report.localOnly,
+          updates: report.updates,
+          unconfirmed: report.unconfirmed,
+          waiting: report.waiting,
+          backup: report.backup,
+          problem,
+        } satisfies SyncStatus
+      })
+
+    const syncStatus = yield* SubscriptionRef.make<SyncStatus>(yield* statusOf(synced))
 
     const git =
       place.git === undefined ? null : yield* openGit(yield* place.git, place.storage, mayWrite)
@@ -762,41 +829,72 @@ export const openSession = (place: GraphPlace) =>
     )
     yield* Effect.forkScoped(mirrored.loop)
 
-    const syncOnce = Effect.gen(function* () {
-      yield* writers.mirrorVersion(yield* place.mirrorStore.version)
-      const report = yield* vault.sync(replica)
-      const became = yield* writers.heard(report, yield* lineage)
-      const now = yield* SubscriptionRef.get(writers.state)
+    const syncing = yield* Semaphore.make(1)
 
-      if (became && staleSince(yield* place.mirrorStore.version, now.previous)) {
-        yield* mirrored.mirror.forget
-      }
+    const syncOnce = (change?: VaultChange) =>
+      Effect.gen(function* () {
+        if (recording.switching) {
+          return
+        }
 
-      const root = yield* lineage
+        yield* writers.mirrorVersion(yield* place.mirrorStore.version)
+        const report = yield* vault.sync(replica, change)
+        const status = yield* statusOf(report)
 
-      if (
-        root !== null &&
-        now.mayWrite &&
-        outweighed(device, root, report, yield* graph.version) &&
-        (yield* mirrored.mirror.idle)
-      ) {
-        yield* vault.abandon
-        yield* Effect.repeat(mirrored.mirror.idle, {
-          until: (idle) => idle,
-          schedule: Schedule.spaced("200 millis"),
-        })
-        yield* place.mirrorStore.clear
-        yield* gaveWay.open
+        if (JSON.stringify(yield* SubscriptionRef.get(syncStatus)) !== JSON.stringify(status)) {
+          yield* SubscriptionRef.set(syncStatus, status)
+        }
 
-        return
-      }
+        const became = yield* writers.heard(report, yield* lineage)
+        const now = yield* SubscriptionRef.get(writers.state)
 
-      yield* mirrored.mirror.check([])
-    })
+        if (became && staleSince(yield* place.mirrorStore.version, now.previous)) {
+          yield* mirrored.mirror.forget
+        }
 
-    const syncPass = place.synced
-      ? Effect.andThen(logged(syncOnce), assets.refresh)
-      : logged(syncOnce)
+        const alternative =
+          status.lineage === null || !now.mayWrite
+            ? null
+            : outweighed(device, status.lineage, report, yield* graph.version)
+
+        const target = report.follow ?? alternative
+
+        if (
+          target !== null &&
+          report.waiting.length === 0 &&
+          report.unread === 0 &&
+          !report.behind &&
+          (report.follow !== null || (yield* mirrored.mirror.idle))
+        ) {
+          yield* indexing.withPermits(1)(
+            Effect.gen(function* () {
+              yield* save
+              yield* vault.follow(replica, target)
+              recording.switching = true
+            }),
+          )
+          yield* place.mirrorStore.clear
+          yield* gaveWay.open
+
+          return
+        }
+
+        yield* mirrored.mirror.check([])
+      })
+
+    const runSync = (change?: VaultChange) =>
+      syncing.withPermits(1)(
+        syncOnce(change).pipe(
+          Effect.catchCause((cause) =>
+            SubscriptionRef.update(syncStatus, (status) => ({
+              ...status,
+              problem: reasonOf(Cause.squash(cause)),
+            })),
+          ),
+        ),
+      )
+
+    const syncPass = place.synced ? Effect.andThen(runSync(), assets.refresh) : runSync()
 
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep("5 seconds"), syncPass)))
 
@@ -827,6 +925,11 @@ export const openSession = (place: GraphPlace) =>
           ),
         ),
       mirror: mirrored.mirror,
+      syncStatus,
+      changeSync: (action) =>
+        action._tag === "RetrySync"
+          ? Effect.andThen(syncPass, mirrored.mirror.check())
+          : runSync(action),
       writeFilesHere: Effect.andThen(writers.takeOver, syncPass),
       gaveWay: gaveWay.await,
       closing: saveIndexNow,

@@ -94,6 +94,15 @@ const coreOn = (
     return yield* Effect.provide(RpcTest.makeClient(AllRpcs), handlers)
   })
 
+const openAndSync = (root: string, name: string) =>
+  Effect.gen(function* () {
+    const core = yield* coreOn(root, name)
+    yield* core.OpenGraph({ graph: name })
+    yield* core.ChangeSync({ action: { _tag: "RetrySync" } })
+
+    return core
+  })
+
 const tempFolder = Effect.acquireRelease(
   Effect.promise(async () => await mkdtemp(join(tmpdir(), "seqno-mirror-"))),
   (root) =>
@@ -853,6 +862,62 @@ describe("the markdown mirror", () => {
             { laptop: yield* outline(laptop), phone: yield* outline(phone) },
             { laptop: [["a edited", "b"]], phone: [["a edited", "b"]] },
           )
+        }),
+      ),
+  )
+
+  it.effect(
+    "two histories with two devices each follow a confirmed choice and keep a restorable copy",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const a = yield* folderWith({ "pages/plans.md": "- from the first import" })
+          const b = yield* folderWith({ "pages/plans.md": "- from the other import" })
+
+          const first = yield* openAndSync(a, "one")
+          yield* openAndSync(a, "two")
+          const third = yield* openAndSync(b, "three")
+          const fourth = yield* openAndSync(b, "four")
+          yield* share(b, a)
+          yield* share(a, b)
+          yield* first.ChangeSync({ action: { _tag: "RetrySync" } })
+          const status = Option.getOrThrow(yield* Stream.runHead(first.WatchSync()))
+          assert.lengthOf(status.members, 4)
+          assert.lengthOf(status.alternatives, 1)
+          const root = status.lineage ?? assert.fail("missing first history")
+          yield* first.ChangeSync({
+            action: { _tag: "KeepHistory", root, other: status.alternatives },
+          })
+
+          yield* Effect.promise(async () => {
+            await cp(join(a, "seen", "one.json"), join(b, "seen", "one.json"))
+          })
+
+          const outline = (core: typeof first) =>
+            Effect.gen(function* () {
+              const plans = named(yield* core.GetPages(), "plans")
+
+              return (yield* core.GetPage({ pageId: plans.id })).blocks.map((block) => block.text)
+            })
+
+          for (const [name, core] of [
+            ["three", third],
+            ["four", fourth],
+          ] as const) {
+            yield* core.ChangeSync({ action: { _tag: "RetrySync" } })
+            yield* until(Effect.map(Effect.exit(core.GetPages()), Exit.isFailure), (moved) => moved)
+            yield* core.OpenGraph({ graph: name })
+            assert.deepStrictEqual(yield* outline(core), ["from the first import"])
+            const after = Option.getOrThrow(yield* Stream.runHead(core.WatchSync()))
+            assert.deepStrictEqual(after.alternatives, [])
+            const backup = after.backup ?? assert.fail("missing backup")
+            const copy = yield* tempFolder
+            yield* Effect.promise(async () => {
+              await cp(join(b, backup), join(copy, "snapshots", backup.split("/").at(-1) ?? ""))
+            })
+            const recovered = yield* openAndSync(copy, `recovered-${name}`)
+            assert.deepStrictEqual(yield* outline(recovered), ["from the other import"])
+          }
         }),
       ),
   )

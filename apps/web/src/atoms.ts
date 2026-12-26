@@ -7,7 +7,7 @@ import { BlockId, normalizePageName } from "@seqno/domain"
 import type { Command, GraphEvent, Page } from "@seqno/domain"
 import { editRequest, pageListKey, reportRejection } from "@seqno/outliner"
 import { AssetClient, CoreClient } from "@seqno/rpc"
-import type { AppFile, AppFilePath, Asset, GitClient, SkippedFile } from "@seqno/rpc"
+import type { AppFile, AppFilePath, Asset, GitClient, SkippedFile, SyncAction } from "@seqno/rpc"
 import { assetKey, readConfigFlag, readPropertyConfig } from "@seqno/syntax"
 import { WorkerAssets, WorkerCore, WorkerGit, attachTab } from "./core.ts"
 import { BrowserGraphLocations, DemoGraph, GraphLocations } from "./graph-locations.ts"
@@ -75,6 +75,14 @@ export const graphMoves = appRuntime.atom(attachTab).pipe(Atom.keepAlive)
 export const saveState = appRuntime
   .atom(Stream.unwrap(Effect.map(Effect.service(CoreClient), (core) => core.WatchSaveState())))
   .pipe(Atom.keepAlive)
+
+export const syncStatus = appRuntime
+  .atom(Stream.unwrap(Effect.map(Effect.service(CoreClient), (core) => core.WatchSync())))
+  .pipe(Atom.keepAlive)
+
+export const changeSync = appRuntime.fn((action: SyncAction) =>
+  Effect.flatMap(Effect.service(CoreClient), (core) => core.ChangeSync({ action })),
+)
 
 export const mirrorStatus = appRuntime
   .atom(
