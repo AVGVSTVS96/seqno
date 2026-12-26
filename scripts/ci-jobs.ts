@@ -5,7 +5,10 @@ const all = ["test", "site", "bench", "scroll", "sim", "e2e", "desktop"] as cons
 type Job = (typeof all)[number]
 
 const forPath = (path: string): readonly Job[] => {
-  if (/^(?:docs\/|[^/]+\.md$|LICENSE$)/u.test(path)) {
+  if (
+    /^(?:docs\/|[^/]+\.md$|LICENSE$)/u.test(path) ||
+    /^(?:apps|features|packages|tools)\/[^/]+\/README\.md$/u.test(path)
+  ) {
     return []
   }
 

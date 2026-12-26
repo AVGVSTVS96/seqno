@@ -3,7 +3,10 @@ import { jobsFor } from "./ci-jobs.ts"
 
 describe("CI jobs", () => {
   it("keeps site builds and documentation edits off the graph and browser runners", () => {
-    expect(jobsFor(["docs/roadmap.md", "README.md"])).toEqual([])
+    expect(jobsFor(["docs/roadmap.md", "README.md", "packages/vault/README.md"])).toEqual([])
+    expect(
+      jobsFor(["apps/desktop/README.md", "tools/bench/README.md", "features/pdf/README.md"]),
+    ).toEqual([])
     expect(jobsFor(["apps/site/src/App.tsx", "docs/screenshots/hero.png"])).toEqual(["site"])
   })
 
@@ -50,6 +53,7 @@ describe("CI jobs", () => {
     expect(jobsFor(["packages/graph/src/history.ts"])).toEqual(all)
     expect(jobsFor(["docs/roadmap.md", "pnpm-lock.yaml"])).toEqual(all)
     expect(jobsFor(["fixtures/graphs/showcase/pages/Reading List.md"])).toEqual(all)
+    expect(jobsFor(["fixtures/graphs/showcase/pages/README.md"])).toEqual(all)
     expect(jobsFor(["new-workspace/src/view.ts"])).toEqual(all)
     expect(jobsFor([])).toEqual(all)
   })
