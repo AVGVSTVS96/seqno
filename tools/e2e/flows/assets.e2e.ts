@@ -1,10 +1,7 @@
 import type { Locator, Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { opfsFiles } from "../src/opfs.ts"
 import { pdfWithPages } from "../src/pdf.ts"
 import { expect, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const welcome = "Welcome to the seqno demo graph"
 

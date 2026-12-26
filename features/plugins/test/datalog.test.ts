@@ -150,15 +150,9 @@ describe(createLogseqDb, () => {
   })
 
   it("updates one page in place, keeping refs from other pages to its blocks", () => {
-    const [first] = files
-
-    if (first === undefined) {
-      return
-    }
-
     db.update([
       {
-        page: first.page,
+        page: garden,
         blocks: [
           block(1, garden, "DOING water the [[Tomatoes]]"),
           block(2, garden, "check the soil", 1, { id: "6650a1b2-0000-4000-8000-000000000001" }),

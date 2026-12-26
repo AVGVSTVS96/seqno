@@ -7,7 +7,6 @@ import { DeviceId } from "@seqno/domain"
 import { Graph, PeerId, vaultReplica } from "@seqno/graph"
 import { Vault, layer as vaultLayer } from "@seqno/vault"
 import { layerNode } from "@seqno/vault/node"
-import { appAvailable } from "../src/env.ts"
 import {
   fixtureGraph,
   loadGraphFolder,
@@ -20,16 +19,14 @@ import {
   writeOpfsFile,
 } from "../src/opfs.ts"
 import { expect, test, todayOn } from "../src/test.ts"
-import { board } from "../src/whiteboard.ts"
+import { board, drag, shapes } from "../src/whiteboard.ts"
 
 declare global {
   interface Window {
-    logseqSaved?: Promise<void>
+    finishLogseqSave: () => Promise<void>
     lockWorker?: Worker
   }
 }
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const decodeSeen = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ vv: Schema.Json })),
@@ -60,8 +57,42 @@ const openFolder = async (page: Page, from: string) => {
   await expect(page.locator("[data-save-state]")).toHaveAttribute("data-save-state", "saved")
 }
 
+const mirrorVersion = async (page: Page) =>
+  await page.evaluate(async () => {
+    const name = "seqno-mirror"
+
+    if (!(await indexedDB.databases()).some((db) => db.name === name)) {
+      return null
+    }
+
+    const resultOf = async <A>(request: IDBRequest<A>) =>
+      await new Promise<A>((resolve, reject) => {
+        request.addEventListener("success", () => {
+          resolve(request.result)
+        })
+        request.addEventListener("error", () => {
+          reject(request.error ?? new Error(`Cannot read ${name}`))
+        })
+      })
+
+    const db = await resultOf(indexedDB.open(name))
+
+    try {
+      const versions = await resultOf(db.transaction("versions").objectStore("versions").getAll())
+
+      return versions.length === 0 ? null : JSON.stringify(versions[0])
+    } finally {
+      db.close()
+    }
+  })
+
+const openMirrored = async (page: Page, from = og) => {
+  await openFolder(page, from)
+  await expect.poll(async () => await mirrorVersion(page)).not.toBeNull()
+}
+
 const openPage = async (page: Page, name: string) => {
-  await page.keyboard.press("Control+k")
+  await page.getByRole("button", { name: "Search", exact: true }).click()
   await page.getByRole("searchbox", { name: "Search" }).fill(name)
   await expect(page.locator("[role=option][data-kind]").first()).toHaveText(name)
   await page.keyboard.press("Enter")
@@ -99,8 +130,7 @@ for (const name of ["og-syntax-mix", "org-and-front-matter", "whiteboards", "sho
   test(`turning the mirror on rewrites none of ${name}'s files`, async ({ page }) => {
     const from = fixtureGraph(`graphs/${name}`)
     const before = await diskFiles(from)
-    await openFolder(page, from)
-    await page.waitForTimeout(3500)
+    await openMirrored(page, from)
     const after = await opfsText(page, pickedFolder(from))
     const changed = Object.keys(before).filter((path) => after[path] !== before[path])
 
@@ -173,28 +203,33 @@ test("moving a whiteboard shape rewrites the board's file, which reads back with
   const folder = pickedFolder(from)
   const path = "whiteboards/Colloquium 2.edn"
   const before = await readFile(join(from, path), "utf-8")
-  await openFolder(page, from)
+  await openMirrored(page, from)
   await openPage(page, "colloquium 2")
-  await expect(board(page)).toBeVisible()
+  const shape = shapes(page, "box").first()
+  await expect(shape).toHaveCSS("left", "-1536px")
+  await expect(shape).toBeInViewport()
   const count = await board(page).locator(".wb-shape").count()
-  const shape = board(page).locator(".wb-shape").first()
+  await page.keyboard.press("1")
   const box = await shape.boundingBox()
 
   if (box === null) {
     throw new Error("the board has no shape on screen")
   }
 
-  await page.keyboard.press("1")
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 40, { steps: 6 })
-  await page.mouse.up()
-  await expect.poll(async () => (await opfsFile(page, folder, path))?.text).not.toBe(before)
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await drag(page, [x, y], [x + 60, y + 40])
+  await expect(shape).not.toHaveCSS("left", "-1536px")
+  const moved = await shape.evaluate((node) => getComputedStyle(node).left)
+  await expect
+    .poll(async () => (await opfsFile(page, folder, path))?.text)
+    .toContain(`:point [${moved.slice(0, -2)} `)
   const after = (await opfsFile(page, folder, path))?.text ?? ""
   expect(uuidsIn(after)).toEqual(uuidsIn(before))
   await page.reload()
   await openPage(page, "colloquium 2")
   await expect(board(page).locator(".wb-shape")).toHaveCount(count)
+  await expect(shape).toHaveCSS("left", moved)
 })
 
 const WebCrypto = Layer.succeed(
@@ -292,7 +327,7 @@ const logseqDesktopWrites = async (
         handle.write(bytes.subarray(0, half), { at: 0 })
         handle.flush()
         postMessage("half")
-        await new Promise((resolve) => setTimeout(resolve, 300))
+        await new Promise((resolve) => { onmessage = resolve })
         handle.write(bytes.subarray(half), { at: half })
         handle.flush()
         handle.close()
@@ -321,23 +356,27 @@ const logseqDesktopWrites = async (
 
       worker.postMessage({ dirs: parts, name, text: content }, [])
       await half
-      window.logseqSaved = done
+      window.finishLogseqSave = async () => {
+        worker.postMessage("finish", [])
+        await done
+        worker.terminate()
+      }
     },
     { dirs: root, file: path, content: text },
   )
 }
 
-const logseqSaved = async (page: Page) => {
+const finishLogseqSave = async (page: Page) => {
   await page.evaluate(async () => {
-    await window.logseqSaved
+    await window.finishLogseqSave()
   })
 }
 
 test("Logseq desktop's half-written save of an edit, an add and a delete comes in after the file is still for 2 s, and survives a reload", async ({
   page,
 }) => {
-  await openFolder(page, og)
-  await page.waitForTimeout(1500)
+  await openMirrored(page)
+  const before = await mirrorVersion(page)
   const day = await openPage(page, "Mar 9th, 2025")
 
   const saved = [
@@ -347,7 +386,8 @@ test("Logseq desktop's half-written save of an edit, an add and a delete comes i
   ].join("\n")
 
   await logseqDesktopWrites(page, ogFolder, journal, saved)
-  await logseqSaved(page)
+  await finishLogseqSave(page)
+  // oxlint-disable-next-line landmines/no-fixed-sleep -- Check inside the SharedWorker’s two-second quiet period, before the edit may appear.
   await page.waitForTimeout(1000)
   expect(await day.textContent()).toContain("time-tracked task")
 
@@ -358,7 +398,7 @@ test("Logseq desktop's half-written save of an edit, an add and a delete comes i
   ]
 
   await expect(day.getByRole("treeitem")).toHaveText(merged, { timeout: 10_000 })
-  await page.waitForTimeout(2500)
+  await expect.poll(async () => await mirrorVersion(page)).not.toBe(before)
   expect(await textOf(page, journal)).toBe(saved)
   await expect(page.locator("[data-mirror-report]")).toHaveCount(0)
   await page.reload()
@@ -370,8 +410,8 @@ test("Logseq desktop's half-written save of an edit, an add and a delete comes i
 test("Logseq desktop's half-written save merges in once, next to an edit typed in seqno meanwhile", async ({
   page,
 }) => {
-  await openFolder(page, og)
-  await page.waitForTimeout(1500)
+  await openMirrored(page)
+  const before = await mirrorVersion(page)
   const day = await openPage(page, "Mar 9th, 2025")
   await logseqDesktopWrites(
     page,
@@ -387,7 +427,7 @@ test("Logseq desktop's half-written save merges in once, next to an edit typed i
   await page.keyboard.press("End")
   await page.keyboard.type(" (typed in seqno)")
   await page.keyboard.press("Escape")
-  await logseqSaved(page)
+  await finishLogseqSave(page)
 
   const merged = [
     "- journal links to [[project/Alpha]] and [[Alpha Project]] (typed in seqno)",
@@ -401,7 +441,7 @@ test("Logseq desktop's half-written save merges in once, next to an edit typed i
     "journal uses a namespaced tag #project/Alpha, edited in Logseq",
     "added in Logseq",
   ])
-  await page.waitForTimeout(2500)
+  await expect.poll(async () => await mirrorVersion(page)).not.toBe(before)
   expect(await textOf(page, journal)).toBe(merged)
   await expect(page.locator("[data-mirror-report]")).toHaveCount(0)
 })
@@ -409,12 +449,12 @@ test("Logseq desktop's half-written save merges in once, next to an edit typed i
 test("a page made in Logseq desktop shows up in seqno, and one deleted there leaves seqno", async ({
   page,
 }) => {
-  await openFolder(page, og)
-  await page.waitForTimeout(1500)
+  await openMirrored(page)
+  const before = await mirrorVersion(page)
   await writeOpfsFile(page, ogFolder, "pages/made in logseq.md", "- hello from Logseq\n\t- child")
   await removeOpfsEntry(page, ogFolder, "pages/headings.md")
   await page.evaluate(() => window.dispatchEvent(new Event("focus")))
-  await page.waitForTimeout(4000)
+  await expect.poll(async () => await mirrorVersion(page), { timeout: 10_000 }).not.toBe(before)
   const made = await openPage(page, "made in logseq")
   await expect(made.getByRole("treeitem")).toHaveText(["hello from Logseq", "child"], {
     timeout: 15_000,
@@ -476,8 +516,7 @@ const releaseFile = async (page: Page) => {
 test("a write that fails shows Logseq's notice, and the file catches up once writes work again", async ({
   page,
 }) => {
-  await openFolder(page, og)
-  await page.waitForTimeout(1500)
+  await openMirrored(page)
   await lockFile(page, ogFolder, journal)
   await typeInJournal(page, " (edited)")
   await page.keyboard.press("Escape")
@@ -492,8 +531,7 @@ test("a write that fails shows Logseq's notice, and the file catches up once wri
 test("a page whose file is an iCloud placeholder isn't written next to it, and stays in seqno", async ({
   page,
 }) => {
-  await openFolder(page, og)
-  await page.waitForTimeout(1500)
+  await openMirrored(page)
   const before = await textOf(page, "pages/headings.md")
   await removeOpfsEntry(page, ogFolder, "pages/headings.md")
   await writeOpfsFile(page, ogFolder, "pages/.headings.md.icloud", "")
@@ -502,7 +540,9 @@ test("a page whose file is an iCloud placeholder isn't written next to it, and s
   await page.keyboard.press("Home")
   await page.keyboard.type("seqno ")
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(3000)
+  await typeInJournal(page, " (edited)")
+  await expect.poll(async () => await textOf(page, journal)).toBe(ogJournal)
+  await page.goBack()
   expect({ file: await textOf(page, "pages/headings.md"), had: before !== null }).toEqual({
     file: null,
     had: true,
@@ -511,10 +551,9 @@ test("a page whose file is an iCloud placeholder isn't written next to it, and s
 })
 
 test("two tabs typing on one page write its file once per tick", async ({ page }) => {
-  await openFolder(page, og)
+  await openMirrored(page)
   const other = await page.context().newPage()
   await other.goto(page.url())
-  await page.waitForTimeout(1500)
   const day = await openPage(page, "Mar 9th, 2025")
   const otherDay = await openPage(other, "Mar 9th, 2025")
   await day.getByRole("treeitem").first().getByText("journal links to").click()
@@ -526,22 +565,24 @@ test("two tabs typing on one page write its file once per tick", async ({ page }
   await page.keyboard.type(" A")
   await other.keyboard.type(" B")
 
-  for (let tick = 0; tick < 40; tick++) {
-    const now = await opfsFile(page, ogFolder, journal)
+  await expect
+    .poll(
+      async () => {
+        const now = await opfsFile(page, ogFolder, journal)
 
-    if (now !== null && now.modified !== start) {
-      writes.add(now.modified)
-    }
+        if (now !== null && now.modified !== start) {
+          writes.add(now.modified)
+        }
 
-    await page.waitForTimeout(50)
-  }
-
-  const text = (await textOf(page, journal)) ?? ""
-  expect({
-    writes: writes.size,
-    a: text.includes("[[Alpha Project]] A\n"),
-    b: text.includes("#project/Alpha B\n"),
-  }).toEqual({ writes: 1, a: true, b: true })
+        return {
+          writes: writes.size,
+          a: now?.text.includes("[[Alpha Project]] A\n"),
+          b: now?.text.includes("#project/Alpha B\n"),
+        }
+      },
+      { intervals: [50] },
+    )
+    .toEqual({ writes: 1, a: true, b: true })
 })
 
 test("a second device's higher claim stops this tab writing, and Write them from this device takes it back", async ({
@@ -571,8 +612,8 @@ test("a second device's higher claim stops this tab writing, and Write them from
   await page.keyboard.press("Escape")
   await typeInJournal(page, " (edited)")
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(3000)
-  expect(await textOf(page, journal)).not.toBe(ogJournal)
+  await expect.poll(async () => decodeSeen(await ownText()).vv, { timeout: 10_000 }).not.toEqual(vv)
+  expect(await textOf(page, journal)).toBe(await readFile(join(og, journal), "utf-8"))
   await page.getByRole("button", { name: "More" }).click()
   await page.getByRole("menuitem", { name: "Settings" }).click()
   await settings.getByRole("tab", { name: "Version control" }).click()

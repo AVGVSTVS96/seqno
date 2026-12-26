@@ -1,8 +1,5 @@
-import { appAvailable } from "../src/env.ts"
 import { fixtureGraph, seedOpfs } from "../src/opfs.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test("All pages combines filters and keeps a compact, sortable list across reloads", async ({
   page,

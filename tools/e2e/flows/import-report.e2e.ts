@@ -1,8 +1,5 @@
-import { appAvailable } from "../src/env.ts"
 import { fixtureGraph, removeOpfsEntry, seedOpfs, writeOpfsFile } from "../src/opfs.ts"
 import { expect, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test("the import lists the files it left out or changed until you close it", async ({
   page,

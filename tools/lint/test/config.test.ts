@@ -1,7 +1,8 @@
-import { execFileSync } from "node:child_process"
-import { rmSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
-import { afterAll, describe, expect, it } from "vitest"
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { describe, expect, it } from "vitest"
 
 const root = join(import.meta.dirname, "../../..")
 
@@ -14,6 +15,12 @@ export const probe = (db: Database) => [LoroDoc, initSync, db]
 `
 
 const probes = {
+  "apps/web/test/check.test.ts": `import { expect, it } from "vitest"
+it("always checks", async () => {
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  if (Date.now() > 1) expect(2).toBe(2)
+})
+`,
   "apps/web/src/lint-libraries.ts": coreImports,
   "apps/web/src/worker/lint-libraries.ts": coreImports,
   "features/editor/src/lint-libraries.ts": coreImports,
@@ -35,27 +42,46 @@ interface Diagnostic {
 }
 
 const isReport = (value: unknown): value is { diagnostics: readonly Diagnostic[] } =>
-  value !== null && typeof value === "object" && "diagnostics" in value
-
-const oxlint = () => {
-  try {
-    return execFileSync("pnpm", ["exec", "oxlint", "--format", "json", ...Object.keys(probes)], {
-      cwd: root,
-      encoding: "utf-8",
-    })
-  } catch (error) {
-    return error instanceof Error && "stdout" in error ? String(error.stdout) : "{}"
-  }
-}
+  value !== null &&
+  typeof value === "object" &&
+  "diagnostics" in value &&
+  Array.isArray(value.diagnostics)
 
 const lint = (): readonly Diagnostic[] => {
-  for (const [file, code] of Object.entries(probes)) {
-    writeFileSync(join(root, file), code)
+  const cwd = mkdtempSync(join(tmpdir(), "seqno-lint-"))
+
+  try {
+    symlinkSync(join(root, "oxlint.config.ts"), join(cwd, "oxlint.config.ts"))
+    symlinkSync(join(root, "tools"), join(cwd, "tools"), "dir")
+    symlinkSync(join(root, "node_modules"), join(cwd, "node_modules"), "dir")
+
+    for (const [file, code] of Object.entries(probes)) {
+      const path = join(cwd, file)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, code)
+    }
+
+    const result = spawnSync("oxlint", ["--format", "json", ...Object.keys(probes)], {
+      cwd,
+      encoding: "utf-8",
+    })
+
+    if (result.status !== 1) {
+      throw (
+        result.error ?? new Error(`Expected lint violations, got ${result.status} ${result.stderr}`)
+      )
+    }
+
+    const report: unknown = JSON.parse(result.stdout)
+
+    if (!isReport(report)) {
+      throw new Error("Invalid oxlint report")
+    }
+
+    return report.diagnostics
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
   }
-
-  const report: unknown = JSON.parse(oxlint())
-
-  return isReport(report) ? report.diagnostics : []
 }
 
 describe("oxlint.config.ts", () => {
@@ -66,10 +92,10 @@ describe("oxlint.config.ts", () => {
       .filter((diagnostic) => diagnostic.filename === file)
       .map((diagnostic) => `${diagnostic.code} ${diagnostic.help ?? ""}`)
 
-  afterAll(() => {
-    for (const file of Object.keys(probes)) {
-      rmSync(join(root, file), { force: true })
-    }
+  it("rejects sleep-based tests and assertions that can be skipped", () => {
+    const errors = errorsIn("apps/web/test/check.test.ts").join("\n")
+    expect(errors).toContain("landmines(no-fixed-sleep)")
+    expect(errors).toContain("landmines(no-conditional-expect)")
   })
 
   it("keeps UI code off useEffect and off the core packages", () => {

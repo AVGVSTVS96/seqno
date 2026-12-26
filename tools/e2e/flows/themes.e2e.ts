@@ -1,12 +1,9 @@
 import { readFileSync } from "node:fs"
 import type { Page } from "@playwright/test"
 import { gaps, logseqAttributes, logseqClasses, logseqIds, selectorNames } from "@seqno/dom"
-import { appAvailable } from "../src/env.ts"
 import { openPlugins, serveMarketplace, useTheme } from "../src/plugins.ts"
 import { fixtureGraph, seedOpfs } from "../src/opfs.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test.beforeEach(async ({ context }) => {
   await serveMarketplace(context)
@@ -348,7 +345,8 @@ const pdfScreens = async (page: Page, collect: Collect) => {
 test("seqno renders every Logseq name the fixture themes select, except the gaps it lists", async ({
   page,
 }) => {
-  test.setTimeout(240_000)
+  // oxlint-disable-next-line landmines/no-flake-masking -- This collects theme selectors across the full app, plugin screens and PDF viewer.
+  test.setTimeout(60_000)
   const rendered = new Set<string>()
 
   const collect = async () => {
@@ -432,6 +430,9 @@ test("seqno renders every Logseq name the fixture themes select, except the gaps
   await collect()
   await page.goto("/page/projects%2Fgreenhouse")
   await expect(page.locator(".seqno-references").first()).toBeVisible()
+  await collect()
+  await page.getByRole("button", { name: "Filter linked references" }).click()
+  await expect(page.getByRole("dialog", { name: "Filter linked references" })).toBeVisible()
   await collect()
   await page.goto("/")
   await expect(page.locator(".seqno-journal").first()).toBeVisible()

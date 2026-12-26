@@ -1,11 +1,8 @@
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { appAvailable } from "../src/env.ts"
 import { fixtureGraph, opfsFiles, seedOpfs } from "../src/opfs.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const markPublic = async (file: string) => {
   await writeFile(file, `public:: true\n${await readFile(file, "utf-8")}`)

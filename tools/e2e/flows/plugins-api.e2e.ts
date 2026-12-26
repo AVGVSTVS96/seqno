@@ -1,9 +1,6 @@
 import type { Locator, Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { serveMarketplace, settingsSaved } from "../src/plugins.ts"
 import { expect, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test.beforeEach(async ({ context }) => {
   await serveMarketplace(context)

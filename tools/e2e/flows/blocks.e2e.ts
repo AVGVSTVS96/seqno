@@ -1,13 +1,10 @@
 import type { Page } from "@playwright/test"
 import { scrollToText } from "../design/seqno.ts"
-import { appAvailable } from "../src/env.ts"
 import { flingTo, landedWell } from "../src/fling.ts"
 import { openLongPage } from "../src/long.ts"
 import { fixtureGraph, seedOpfs } from "../src/opfs.ts"
-import { awayAndBack, crawl, landsOn, topRow } from "../src/steady.ts"
+import { awayAndBack, crawl, landsOn, settledRow } from "../src/steady.ts"
 import { expect, openDemo, restOfToday, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const openShowcase = async (page: Page, path: string) => {
   await seedOpfs(page, fixtureGraph("graphs/showcase"), ["graphs", "demo"])
@@ -220,8 +217,7 @@ test("Back returns to the same row of a long page after a fling past slow pictur
 
   for (const stop of [0.3, 0.7]) {
     await flingTo(page, [0.9, 0.1, stop], "[role=treeitem]")
-    await page.waitForTimeout(1000)
-    const before = await topRow(page)
+    const before = await settledRow(page)
     expect(before).toMatch(/^row \d+/u)
     await awayAndBack(page)
     await landsOn(page, before)
@@ -233,8 +229,7 @@ test("Back returns to the same row of a long page after the window gets narrower
 }) => {
   await openLongPage(page)
   await flingTo(page, [0.9, 0.1, 0.5], "[role=treeitem]")
-  await page.waitForTimeout(1000)
-  const before = await topRow(page)
+  const before = await settledRow(page)
   await awayAndBack(page, async () => {
     await page.setViewportSize({ width: 900, height: 720 })
   })
@@ -245,8 +240,7 @@ test("Back returns to the same row of a long page after 21 other pages", async (
   const stops = Array.from({ length: 21 }, (_, n) => `stop ${n + 1}`)
   await openLongPage(page, stops)
   await flingTo(page, [0.9, 0.1, 0.5], "[role=treeitem]")
-  await page.waitForTimeout(1000)
-  const before = await topRow(page)
+  const before = await settledRow(page)
   const palette = page.getByRole("dialog", { name: "Search" })
   const firstRow = page.getByRole("main").getByRole("treeitem").first()
 

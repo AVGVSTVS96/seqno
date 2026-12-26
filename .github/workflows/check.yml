@@ -13,20 +13,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          jobs=$(node scripts/ci-jobs.ts "$BASE")
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: changes
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        node: [24, 26]
+        node: ${{ fromJSON(contains(fromJSON(needs.changes.outputs.jobs), 'test') && '[24,26]' || '[24]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           node: ${{ matrix.node }}
-      - run: pnpm check
+      - run: pnpm ${{ contains(fromJSON(needs.changes.outputs.jobs), 'test') && 'check' || 'check:static' }}
+      - if: matrix.node == 24 && contains(fromJSON(needs.changes.outputs.jobs), 'site')
+        run: pnpm --filter @seqno/site build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  desktop:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'desktop')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @seqno/desktop build
+      - run: xvfb-run -a pnpm --filter @seqno/desktop smoke
 
   bench:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'bench')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -34,6 +69,8 @@ jobs:
       - run: pnpm --filter @seqno/bench bench
 
   scroll:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'scroll')
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -45,6 +82,8 @@ jobs:
       - run: pnpm --filter @seqno/bench scroll --shard=${{ matrix.shard }}
 
   sim:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'sim')
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -59,6 +98,8 @@ jobs:
       - run: pnpm --filter @seqno/sync-sim sim --suite ci --graph pages --from ${{ matrix.from }} --seeds ${{ matrix.seeds }}
 
   e2e:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'e2e')
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false

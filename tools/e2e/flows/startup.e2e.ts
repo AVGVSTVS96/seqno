@@ -1,7 +1,6 @@
 import { rm } from "node:fs/promises"
 import type { Page } from "@playwright/test"
 import { materializeShowcase } from "../design/showcase.ts"
-import { appAvailable } from "../src/env.ts"
 import { fixtureGraph, seedOpfs } from "../src/opfs.ts"
 import { expect, openDemo, test } from "../src/test.ts"
 
@@ -10,8 +9,6 @@ declare global {
     heard?: string[]
   }
 }
-
-test.skip(!appAvailable, "waits on apps/web")
 
 for (const feature of ["showDirectoryPicker", "SharedWorker", "storage", "locks"]) {
   test(`an unsupported browser without ${feature} gets links to Chrome and Edge`, async ({
@@ -152,10 +149,20 @@ test("Back returns to the same scroll position in the journals", async ({ page }
   await openDemo(page)
   const main = page.getByRole("main")
   await expect(main.getByRole("article").nth(2)).toBeVisible()
-  await main.evaluate((element) => {
+  await main.evaluate(async (element) => {
+    const scrolled = new Promise<void>((resolve) => {
+      element.addEventListener(
+        "scrollend",
+        () => {
+          resolve()
+        },
+        { once: true },
+      )
+    })
+
     element.scrollTo({ top: 450, behavior: "instant" })
+    await scrolled
   })
-  await page.waitForTimeout(200)
   await main.getByRole("link", { name: "Reading List" }).click()
   await expect(page).toHaveURL(/\/page\//u)
   await page.goBack()

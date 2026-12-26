@@ -20,7 +20,9 @@ A tool: Playwright flows that drive the built web app in headless Chrome, plus a
 
 ## Tests
 
-Playwright uses the installed Google Chrome (`channel: "chrome"`).
+Playwright uses the installed Google Chrome (`channel: "chrome"`). Each run builds the app in a temporary directory and removes it on shutdown. Local runs save a final screenshot per test. CI uses two workers per shard and keeps screenshots and traces on failure.
+
+The first-board test fetches Logseq 0.10.9’s onboarding board from GitHub. A separate test blocks that request and checks that the empty board still opens.
 
 ```sh
 pnpm --filter @seqno/e2e test

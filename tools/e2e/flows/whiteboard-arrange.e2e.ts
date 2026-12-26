@@ -1,9 +1,6 @@
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { expect, test } from "../src/test.ts"
 import { drag, fireFiles, newBoard, shapes } from "../src/whiteboard.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const mod = process.platform === "darwin" ? "Meta" : "Control"
 

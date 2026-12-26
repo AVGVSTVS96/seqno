@@ -1,9 +1,6 @@
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { fixtureGraph, seedOpfs } from "../src/opfs.ts"
 import { expect, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test.beforeEach(async ({ page, seqno }) => {
   await seedOpfs(page, fixtureGraph("graphs/forward-block-refs"), ["graphs", "demo"])

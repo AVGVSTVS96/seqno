@@ -1,5 +1,4 @@
 import type { Locator, Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { fixtureGraph, opfsFiles, seedOpfs } from "../src/opfs.ts"
 import { expect, test } from "../src/test.ts"
 
@@ -9,15 +8,13 @@ declare global {
   }
 }
 
-test.skip(!appAvailable, "waits on apps/web")
-
 const key = "Paper_1700000000000_0"
 const green = "6ae9edd1-3d4a-41b9-b238-ec88d1525352"
 const purple = "6ae9edd5-8708-4843-820f-da66eb9673cd"
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 const open = async (page: Page, name: string) => {
-  await page.keyboard.press("Control+k")
+  await page.getByRole("button", { name: "Search", exact: true }).click()
   await page.getByRole("searchbox", { name: "Search" }).fill(name)
   await page.getByRole("option").first().click()
 }

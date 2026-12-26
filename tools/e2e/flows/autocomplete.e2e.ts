@@ -1,7 +1,4 @@
-import { appAvailable } from "../src/env.ts"
 import { expect, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test("[[ block suggestions insert a working reference and leave typing after it", async ({
   page,

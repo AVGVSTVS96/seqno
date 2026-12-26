@@ -1,8 +1,5 @@
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const palette = (page: Page) => page.getByRole("dialog", { name: "Search" })
 

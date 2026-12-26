@@ -1,5 +1,4 @@
 import type { BrowserContext, Locator, Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { journalTitle } from "../src/journal.ts"
 import { serveMarketplace } from "../src/plugins.ts"
 import { expect, test, todayOn } from "../src/test.ts"
@@ -10,8 +9,6 @@ declare global {
     pluginWrites?: string[]
   }
 }
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test.beforeEach(async ({ context }) => {
   await serveMarketplace(context)
@@ -353,7 +350,6 @@ test("installed plugins and themes keep working offline, with a theme's own font
   context,
   seqno,
 }) => {
-  test.slow()
   await seqno.openDemoGraph()
   await expect
     .poll(async () => await page.evaluate(() => navigator.serviceWorker.controller !== null))
@@ -491,10 +487,9 @@ test("with two tabs open, a plugin that writes on every change writes once per c
   await markDone(page, "Turn the compost")
   await expect(doneTime(page, "Turn the compost")).toBeVisible()
   await expect(doneTime(other, "Turn the compost")).toBeVisible()
-  await page.waitForTimeout(1000)
-  expect(await pluginWrites(page)()).toEqual(["upsert_block_property"])
-  expect(await pluginWrites(other)()).toEqual(["upsert_block_property"])
-
+  await seqno.saved()
   await other.locator("#open-calendar-button").click()
   await expect(other.locator("#logseq-journals-calendar_lsp_main")).toHaveClass(/visible/u)
+  expect(await pluginWrites(page)()).toEqual(["upsert_block_property"])
+  expect(await pluginWrites(other)()).toEqual(["upsert_block_property"])
 })

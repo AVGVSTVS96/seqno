@@ -85,6 +85,7 @@ export default defineConfig({
     "tools/lint/anti-slop-effect/**",
   ],
   jsPlugins: [
+    { name: "landmines", specifier: "@interfere/landmines" },
     { name: "no-comments", specifier: "./tools/lint/src/no-comments.ts" },
     { name: "seqno", specifier: "./tools/lint/src/plugin.ts" },
     { name: "anti-slop-effect", specifier: "./tools/lint/anti-slop-effect/index.ts" },
@@ -132,6 +133,23 @@ export default defineConfig({
     "anti-slop-effect/prefer-effect-match": "error",
   },
   overrides: [
+    {
+      files: ["**/vitest.config.ts", "tools/e2e/playwright.config.ts", "tools/e2e/flows/*.ts"],
+      rules: { "landmines/no-flake-masking": "error" },
+    },
+    {
+      files: ["**/*.test.{ts,tsx}", "tools/e2e/{flows,src}/**/*.ts", "apps/desktop/src/smoke.ts"],
+      rules: {
+        "landmines/no-cold-import-in-test": "error",
+        "landmines/no-conditional-expect": "error",
+        "landmines/no-elapsed-time-bound": "error",
+        "landmines/no-fixed-sleep": "error",
+        "landmines/no-parameter-branch": "error",
+        "landmines/no-shared-signal": "error",
+        "landmines/no-silent-catch": "error",
+        "landmines/no-unsignaled-poll": "error",
+      },
+    },
     {
       files: ["**/*.test.{ts,tsx}"],
       plugins: ["vitest"],

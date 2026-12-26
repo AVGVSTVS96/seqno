@@ -1,5 +1,4 @@
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { expect, restOfToday, saved, test, todayOn } from "../src/test.ts"
 
 declare global {
@@ -7,8 +6,6 @@ declare global {
     letGo?: () => void
   }
 }
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const welcome = "Welcome to the seqno demo graph"
 const second = "Open Getting started to see how pages link"
@@ -154,34 +151,37 @@ test("the header shows a save in progress only while it lasts", async ({ page, s
   await expect(seqno.today.getByRole("treeitem").first()).toHaveText(`${welcome}, saved`)
 })
 
-for (const heldMs of [300, 600, 900, 1500]) {
-  test(`a graph another seqno holds for ${heldMs} ms opens with its journal once that tab lets go`, async ({
-    page,
-  }) => {
-    await page.goto("/favicon.svg")
-    await page.evaluate(async () => {
-      const held = Promise.withResolvers<null>()
-      const letGo = Promise.withResolvers<null>()
+test("a locked graph opens with its journal once the older tab lets go", async ({ page }) => {
+  await page.goto("/favicon.svg")
+  await page.evaluate(async () => {
+    const held = Promise.withResolvers<null>()
+    const released = Promise.withResolvers<null>()
+    window.letGo = () => {
+      released.resolve(null)
+    }
 
-      window.letGo = () => {
-        letGo.resolve(null)
-      }
-
-      void navigator.locks.request("seqno/graph/demo", async () => {
-        held.resolve(null)
-        await letGo.promise
-      })
-      await held.promise
+    void navigator.locks.request("seqno/graph/demo", async () => {
+      held.resolve(null)
+      await released.promise
     })
-    const other = await page.context().newPage()
-    await other.goto("/")
-    await expect(
-      other.getByRole("heading", { name: "This graph is open in an older seqno" }),
-    ).toBeVisible()
-    await other.waitForTimeout(heldMs)
-    await page.evaluate(() => {
-      window.letGo?.()
-    })
-    await expect(todayOn(other).getByRole("treeitem").first()).toHaveText(welcome)
+    await held.promise
   })
-}
+
+  const other = await page.context().newPage()
+  await other.goto("/")
+  const locked = other.getByRole("heading", { name: "This graph is open in an older seqno" })
+  await expect(locked).toBeVisible()
+  await expect
+    .poll(
+      async () =>
+        await page.evaluate(async () =>
+          (await navigator.locks.query()).pending?.map((lock) => lock.name),
+        ),
+    )
+    .toContain("seqno/graph/demo")
+  await page.evaluate(() => {
+    window.letGo?.()
+  })
+  await expect(todayOn(other).getByRole("treeitem").first()).toHaveText(welcome)
+  await expect(locked).toBeHidden()
+})

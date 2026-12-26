@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs"
 import { createServer } from "node:net"
 import type { AddressInfo } from "node:net"
 import { Schema } from "effect"
@@ -36,12 +35,9 @@ export const externalUrl = Schema.decodeUnknownSync(Schema.UndefinedOr(Schema.UR
 
 export const baseURL = externalUrl?.href ?? managedUrl
 
-export const webAppExists = existsSync(new URL("../../../apps/web/package.json", import.meta.url))
-
-export const appAvailable = externalUrl !== undefined || webAppExists
-
 export const managedServer = {
-  command: `pnpm --filter @seqno/web build && pnpm --filter @seqno/web preview --port ${managedPort} --strictPort`,
+  command: `../../scripts/test-web --port ${managedPort} --strictPort`,
+  gracefulShutdown: { signal: "SIGTERM" as const, timeout: 5000 },
   url: managedUrl,
   reuseExistingServer: false,
   timeout: 180_000,

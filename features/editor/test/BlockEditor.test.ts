@@ -182,13 +182,9 @@ describe(BlockEditor, () => {
 
   it("marks the matched letters and follows the pointer", async () => {
     const { view } = render("")
-    act(() => {
-      typeKeys(view, "[[gar")
-    })
     await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 20)
-      })
+      typeKeys(view, "[[gar")
+      await Promise.resolve()
     })
     assert.deepStrictEqual(options(), [
       ["Garden Plan", "true"],

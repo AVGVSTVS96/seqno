@@ -1,5 +1,5 @@
 import * as fc from "fast-check"
-import { describe, expect, it } from "vitest"
+import { assert, describe, expect, it } from "vitest"
 import { analyzeBlock, applyEdit, setProperty } from "../src/index.ts"
 
 const uuid = "650e8f2a-1b2c-4d5e-8f90-123456789abc"
@@ -164,16 +164,14 @@ describe(setProperty, () => {
     const text = fc.constantFrom("", "title", "TODO x\nbody", "x:: 1", "a\nb:: 2\nc")
     fc.assert(
       fc.property(text, key, value, (original, k, v) => {
+        fc.pre(analyzeBlock(original).props[k] === undefined)
         const edit = setProperty(original, k, v)
-
-        if (edit === null || analyzeBlock(original).props[k] !== undefined) {
-          return
-        }
-
+        assert.isNotNull(edit)
         const withProperty = applyEdit(original, edit)
         expect(analyzeBlock(withProperty).props[k]).toBe(v)
         const cleared = setProperty(withProperty, k, null)
-        expect(cleared === null ? withProperty : applyEdit(withProperty, cleared)).toBe(original)
+        assert.isNotNull(cleared)
+        expect(applyEdit(withProperty, cleared)).toBe(original)
       }),
       { numRuns: 500 },
     )

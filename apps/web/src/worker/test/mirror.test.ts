@@ -6,6 +6,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Clock, Context, Effect, Exit, Layer, Option, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { RpcTest } from "effect/rpc"
+import { TestClock } from "effect/testing"
 import { DeviceId } from "@seqno/domain"
 import { Graph, PeerId, vaultReplica } from "@seqno/graph"
 import { layerNode } from "@seqno/index/node"
@@ -23,6 +24,7 @@ import { demoGraph } from "../demo.ts"
 import { journalDayOf } from "../journal.ts"
 import { Device, GraphPlaces } from "../place.ts"
 import type { Starter } from "../place.ts"
+import { until } from "./clock.ts"
 
 const graphs = fileURLToPath(new URL("../../../../../fixtures/graphs/", import.meta.url))
 
@@ -107,22 +109,21 @@ const copyOf = (name: string) =>
     }),
   )
 
-const isMissing = (error: unknown): error is Error =>
-  error instanceof Error && "code" in error && error.code === "ENOENT"
+const missingOnly = (error: Error) => {
+  if (!("code" in error) || error.code !== "ENOENT") {
+    throw error
+  }
+
+  return null
+}
 
 const pageFile = async (
   root: string,
   path: string,
 ): Promise<ReadonlyArray<readonly [string, string]>> => {
-  try {
-    return [[path, await readFile(join(root, path), "utf-8")]]
-  } catch (error) {
-    if (isMissing(error)) {
-      return []
-    }
+  const text = await readFile(join(root, path), "utf-8").catch(missingOnly)
 
-    throw error
-  }
+  return text === null ? [] : [[path, text]]
 }
 
 const pageFiles = (root: string) =>
@@ -165,7 +166,7 @@ const logseqWrites = (
     })
     yield* Effect.promise(async () => await handle.write(bytes.subarray(0, half), 0, half, 0))
     yield* Effect.orDie(meanwhile())
-    yield* Effect.sleep("300 millis")
+    yield* TestClock.adjust("300 millis")
     yield* Effect.promise(
       async () => await handle.write(bytes.subarray(half), 0, bytes.length - half, half),
     )
@@ -175,25 +176,18 @@ const logseqWrites = (
   })
 
 const read = (root: string, path: string) =>
-  Effect.promise(async () => await readFile(join(root, path), "utf-8").catch(() => null))
-
-const until = <A>(check: Effect.Effect<A>, done: (value: A) => boolean, seconds = 15) =>
-  Effect.gen(function* () {
-    for (let tries = 0; tries < seconds * 10; tries++) {
-      const value = yield* check
-
-      if (done(value)) {
-        return value
-      }
-
-      yield* Effect.sleep("100 millis")
-    }
-
-    return yield* check
-  })
+  Effect.promise(async () => await readFile(join(root, path), "utf-8").catch(missingOnly))
 
 const settled = (root: string, device = "laptop") =>
   until(storeOf(`${device}:${root}`).version, Option.isSome)
+
+const rescan = (root: string, core: Effect.Success<ReturnType<typeof coreOn>>) =>
+  Effect.gen(function* () {
+    const version = storeOf(`laptop:${root}`).version
+    const previous = yield* version
+    yield* core.CheckFiles()
+    yield* until(version, (next) => Option.isSome(next) && next !== previous)
+  })
 
 const onPhone = (root: string, edit: (graph: Graph["Service"]) => Effect.Effect<void>) =>
   Effect.scoped(
@@ -227,12 +221,17 @@ const onPhone = (root: string, edit: (graph: Graph["Service"]) => Effect.Effect<
     }),
   )
 
-const share = (from: string, to: string) =>
-  Effect.promise(async () => {
-    for (const dir of ["updates", "snapshots", "seen"]) {
-      await cp(join(from, dir), join(to, dir), { recursive: true, force: false }).catch(() => null)
-    }
+const share = (from: string, to: string) => {
+  const copy = async (dir: string) => {
+    await cp(join(from, dir), join(to, dir), { recursive: true, force: false })
+  }
+
+  return Effect.promise(async () => {
+    await copy("updates")
+    await copy("snapshots").catch(missingOnly)
+    await copy("seen")
   })
+}
 
 const named = <A extends { readonly title: string }>(items: readonly A[], title: string) =>
   items.find((item) => item.title === title) ?? assert.fail(`no page titled ${title}`)
@@ -253,76 +252,64 @@ const fixtures = [
 ]
 
 describe("the markdown mirror", () => {
-  it.live(
-    "turning it on rewrites none of a Logseq folder's files",
-    () =>
-      Effect.gen(function* () {
-        const changed: string[] = []
+  it.effect("turning it on rewrites none of a Logseq folder's files", () =>
+    Effect.gen(function* () {
+      const changed: string[] = []
 
-        for (const name of fixtures) {
-          yield* Effect.scoped(
-            Effect.gen(function* () {
-              const root = yield* copyOf(name)
-              const before = yield* pageFiles(root)
-              const core = yield* coreOn(root)
-              yield* core.OpenGraph({ graph: name })
-              yield* settled(root)
-              yield* Effect.sleep("2500 millis")
-              const after = yield* pageFiles(root)
+      for (const name of fixtures) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const root = yield* copyOf(name)
+            const before = yield* pageFiles(root)
+            const core = yield* coreOn(root)
+            yield* core.OpenGraph({ graph: name })
+            yield* settled(root)
+            yield* rescan(root, core)
+            const after = yield* pageFiles(root)
 
-              for (const [path, text] of Object.entries(before)) {
-                if (after[path] !== text) {
-                  changed.push(`${name}/${path}`)
-                }
+            for (const [path, text] of Object.entries(before)) {
+              if (after[path] !== text) {
+                changed.push(`${name}/${path}`)
               }
+            }
 
-              for (const path of Object.keys(after)) {
-                if (!(path in before) && path !== "logseq/config.edn") {
-                  changed.push(`${name}/+${path}`)
-                }
+            for (const path of Object.keys(after)) {
+              if (!(path in before) && path !== "logseq/config.edn") {
+                changed.push(`${name}/+${path}`)
               }
-            }),
-          )
-        }
+            }
+          }),
+        )
+      }
 
-        assert.deepStrictEqual(changed, [])
-      }),
-    120_000,
+      assert.deepStrictEqual(changed, [])
+    }),
   )
 
-  it.live(
-    "the Getting started graph opens with every file matched to its page",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const root = yield* tempFolder
-          const files = demoGraph(journalDayOf(yield* Clock.currentTimeMillis))
+  it.effect("the Getting started graph opens with every file matched to its page", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* tempFolder
+        const files = demoGraph(journalDayOf(yield* Clock.currentTimeMillis))
 
-          const core = yield* coreOn(
-            root,
-            "laptop",
-            nodeStorage(root),
-            { version: 1, files },
-            false,
-          )
+        const core = yield* coreOn(root, "laptop", nodeStorage(root), { version: 1, files }, false)
 
-          yield* core.OpenGraph({ graph: "demo" })
-          yield* core.CheckFiles()
-          yield* settled(root)
-          yield* Effect.sleep("2500 millis")
-          const status = yield* Effect.orDie(Stream.runHead(core.WatchMirror()))
-          const after = yield* pageFiles(root)
-          assert.deepStrictEqual(
-            {
-              left: Option.map(status, (found) => found.left.map((file) => file.path)),
-              changed: files.filter((file) => after[file.path] !== file.text).map((f) => f.path),
-              namespaced: files.some((file) => file.path.includes("___")),
-            },
-            { left: Option.some(nothing), changed: nothing, namespaced: true },
-          )
-        }),
-      ),
-    40_000,
+        yield* core.OpenGraph({ graph: "demo" })
+        yield* core.CheckFiles()
+        yield* settled(root)
+        yield* rescan(root, core)
+        const status = yield* Effect.orDie(Stream.runHead(core.WatchMirror()))
+        const after = yield* pageFiles(root)
+        assert.deepStrictEqual(
+          {
+            left: Option.map(status, (found) => found.left.map((file) => file.path)),
+            changed: files.filter((file) => after[file.path] !== file.text).map((f) => f.path),
+            namespaced: files.some((file) => file.path.includes("___")),
+          },
+          { left: Option.some(nothing), changed: nothing, namespaced: true },
+        )
+      }),
+    ),
   )
 
   const formats: ReadonlyArray<
@@ -361,206 +348,194 @@ describe("the markdown mirror", () => {
   ]
 
   for (const [format, config, existing, written] of formats) {
-    it.live(
-      `namespaced pages round trip under the ${format} file names`,
-      () =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const root = yield* folderWith({ "logseq/config.edn": config, [existing]: "- glass" })
-            const core = yield* coreOn(root)
-            yield* core.OpenGraph({ graph: format })
-            yield* core.CheckFiles()
-            yield* settled(root)
-            const frame = named(yield* core.GetPages(), "projects/Cold frame")
-            const glass = (yield* core.GetPage({ pageId: frame.id })).blocks[0]
+    it.effect(`namespaced pages round trip under the ${format} file names`, () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* folderWith({ "logseq/config.edn": config, [existing]: "- glass" })
+          const core = yield* coreOn(root)
+          yield* core.OpenGraph({ graph: format })
+          yield* core.CheckFiles()
+          yield* settled(root)
+          const frame = named(yield* core.GetPages(), "projects/Cold frame")
+          const glass = (yield* core.GetPage({ pageId: frame.id })).blocks[0]
 
-            if (glass === undefined) {
-              return assert.fail("Cold frame has no block")
-            }
+          if (glass === undefined) {
+            return assert.fail("Cold frame has no block")
+          }
+
+          yield* core.Dispatch({
+            command: { _tag: "EditText", blockId: glass.id, from: 5, to: 5, insert: " lid" },
+          })
+
+          for (const [title, text] of [
+            ["projects/Seed tray", "sow"],
+            ["v1.2 notes", "ship"],
+            ["a/_b", "odd"],
+          ] as const) {
+            const pageId =
+              (yield* core.Dispatch({ command: { _tag: "CreatePage", title } })).flatMap((event) =>
+                event._tag === "PageUpserted" ? [event.page.id] : [],
+              )[0] ?? assert.fail(`no page ${title}`)
 
             yield* core.Dispatch({
-              command: { _tag: "EditText", blockId: glass.id, from: 5, to: 5, insert: " lid" },
+              command: { _tag: "InsertBlock", pageId, parentId: null, text },
             })
+          }
 
-            for (const [title, text] of [
-              ["projects/Seed tray", "sow"],
-              ["v1.2 notes", "ship"],
-              ["a/_b", "odd"],
-            ] as const) {
-              const pageId =
-                (yield* core.Dispatch({ command: { _tag: "CreatePage", title } })).flatMap(
-                  (event) => (event._tag === "PageUpserted" ? [event.page.id] : []),
-                )[0] ?? assert.fail(`no page ${title}`)
+          const files = yield* until(pageFiles(root), (found) =>
+            Object.keys(written).every((path) => path in found),
+          )
 
-              yield* core.Dispatch({
-                command: { _tag: "InsertBlock", pageId, parentId: null, text },
-              })
-            }
+          const status = yield* Effect.orDie(Stream.runHead(core.WatchMirror()))
 
-            const files = yield* until(pageFiles(root), (found) =>
-              Object.keys(written).every((path) => path in found),
-            )
-
-            const status = yield* Effect.orDie(Stream.runHead(core.WatchMirror()))
-
-            const reread = yield* folderWith(
-              Object.fromEntries(
-                Object.entries(files).flatMap(([path, text]) =>
-                  path.startsWith("pages/") ? [[path, text]] : [],
-                ),
+          const reread = yield* folderWith(
+            Object.fromEntries(
+              Object.entries(files).flatMap(([path, text]) =>
+                path.startsWith("pages/") ? [[path, text]] : [],
               ),
-            )
+            ),
+          )
 
-            yield* Effect.promise(async () => {
-              await writeFile(join(reread, "logseq", "config.edn"), config).catch(async () => {
-                await mkdir(join(reread, "logseq"))
-                await writeFile(join(reread, "logseq", "config.edn"), config)
-              })
+          yield* Effect.promise(async () => {
+            await writeFile(join(reread, "logseq", "config.edn"), config).catch(async () => {
+              await mkdir(join(reread, "logseq"))
+              await writeFile(join(reread, "logseq", "config.edn"), config)
             })
-            const again = yield* coreOn(reread, "reader")
-            yield* again.OpenGraph({ graph: `${format} again` })
+          })
+          const again = yield* coreOn(reread, "reader")
+          yield* again.OpenGraph({ graph: `${format} again` })
 
-            const titles = (yield* again.GetPages())
-              .filter((page) => page.journalDay === null)
-              .map((page) => page.title)
-              .toSorted()
+          const titles = (yield* again.GetPages())
+            .filter((page) => page.journalDay === null)
+            .map((page) => page.title)
+            .toSorted()
 
-            assert.deepStrictEqual(
-              {
-                left: Option.map(status, (found) => found.left.map((file) => file.path)),
-                existing: files[existing] ?? "",
-                written: Object.fromEntries(
-                  Object.keys(written).map((path) => [path, files[path] ?? ""]),
-                ),
-                titles,
-              },
-              {
-                left: Option.some(nothing),
-                existing: "- glass lid",
-                written: { ...written },
-                titles: ["a/_b", "projects/Cold frame", "projects/Seed tray", "v1.2 notes"],
-              },
-            )
-          }),
-        ),
-      40_000,
+          assert.deepStrictEqual(
+            {
+              left: Option.map(status, (found) => found.left.map((file) => file.path)),
+              existing: files[existing] ?? "",
+              written: Object.fromEntries(
+                Object.keys(written).map((path) => [path, files[path] ?? ""]),
+              ),
+              titles,
+            },
+            {
+              left: Option.some(nothing),
+              existing: "- glass lid",
+              written: { ...written },
+              titles: ["a/_b", "projects/Cold frame", "projects/Seed tray", "v1.2 notes"],
+            },
+          )
+        }),
+      ),
     )
   }
 
-  it.live(
-    "an edit reaches its page's file within two seconds, and no other file changes",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const root = yield* copyOf("og-syntax-mix")
-          const core = yield* coreOn(root)
-          yield* core.OpenGraph({ graph: "og" })
-          yield* settled(root)
-          const before = yield* pageFiles(root)
-          const tasks = yield* core.GetPage({ pageId: named(yield* core.GetPages(), "tasks").id })
-          const voice = tasks.blocks[2] ?? assert.fail("tasks has no third block")
-          yield* core.Dispatch({
-            command: { _tag: "EditText", blockId: voice.id, from: 0, to: 1, insert: "We" },
-          })
+  it.effect("an edit reaches its page's file within two seconds, and no other file changes", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* copyOf("og-syntax-mix")
+        const core = yield* coreOn(root)
+        yield* core.OpenGraph({ graph: "og" })
+        yield* settled(root)
+        const before = yield* pageFiles(root)
+        const tasks = yield* core.GetPage({ pageId: named(yield* core.GetPages(), "tasks").id })
+        const voice = tasks.blocks[2] ?? assert.fail("tasks has no third block")
+        yield* core.Dispatch({
+          command: { _tag: "EditText", blockId: voice.id, from: 0, to: 1, insert: "We" },
+        })
 
-          const expected = (before["pages/tasks.md"] ?? "")
-            .replace(
-              "- I recorded a [[voice note]].\n  - TODO",
-              "- We recorded a [[voice note]].\n\t- TODO",
-            )
-            .trimEnd()
-
-          const started = Date.now()
-          yield* until(read(root, "pages/tasks.md"), (text) => text === expected)
-          const took = Date.now() - started
-          const after = yield* pageFiles(root)
-
-          const others = Object.keys(before).filter(
-            (path) => path !== "pages/tasks.md" && after[path] !== before[path],
+        const expected = (before["pages/tasks.md"] ?? "")
+          .replace(
+            "- I recorded a [[voice note]].\n  - TODO",
+            "- We recorded a [[voice note]].\n\t- TODO",
           )
+          .trimEnd()
 
-          assert.deepStrictEqual(
-            { tasks: after["pages/tasks.md"], others, inTime: took < 2000 },
-            { tasks: expected, others: [], inTime: true },
-          )
-        }),
-      ),
-    30_000,
+        const started = Date.now()
+        yield* until(read(root, "pages/tasks.md"), (text) => text === expected)
+        const took = Date.now() - started
+        const after = yield* pageFiles(root)
+
+        const others = Object.keys(before).filter(
+          (path) => path !== "pages/tasks.md" && after[path] !== before[path],
+        )
+
+        assert.deepStrictEqual(
+          { tasks: after["pages/tasks.md"], others, inTime: took < 2000 },
+          { tasks: expected, others: [], inTime: true },
+        )
+      }),
+    ),
   )
 
-  it.live(
-    "a ref to a block on another page writes the block's id:: into that page's file",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const root = yield* copyOf("og-syntax-mix")
-          const core = yield* coreOn(root)
-          yield* core.OpenGraph({ graph: "og" })
-          yield* settled(root)
-          const pages = yield* core.GetPages()
-          const tasks = yield* core.GetPage({ pageId: named(pages, "tasks").id })
-          const target = tasks.blocks[1] ?? assert.fail("tasks has no second block")
-          const headings = yield* core.GetPage({ pageId: named(pages, "headings").id })
-          const source = headings.blocks[0] ?? assert.fail("headings has no block")
-          yield* core.Dispatch({
-            command: {
-              _tag: "EditText",
-              blockId: source.id,
-              from: source.text.length,
-              to: source.text.length,
-              insert: ` ((${target.id}))`,
-            },
-          })
+  it.effect("a ref to a block on another page writes the block's id:: into that page's file", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* copyOf("og-syntax-mix")
+        const core = yield* coreOn(root)
+        yield* core.OpenGraph({ graph: "og" })
+        yield* settled(root)
+        const pages = yield* core.GetPages()
+        const tasks = yield* core.GetPage({ pageId: named(pages, "tasks").id })
+        const target = tasks.blocks[1] ?? assert.fail("tasks has no second block")
+        const headings = yield* core.GetPage({ pageId: named(pages, "headings").id })
+        const source = headings.blocks[0] ?? assert.fail("headings has no block")
+        yield* core.Dispatch({
+          command: {
+            _tag: "EditText",
+            blockId: source.id,
+            from: source.text.length,
+            to: source.text.length,
+            insert: ` ((${target.id}))`,
+          },
+        })
 
-          const tasksFile = yield* until(read(root, "pages/tasks.md"), (text) =>
-            (text ?? "").includes(`id:: ${target.id}`),
-          )
+        const tasksFile = yield* until(read(root, "pages/tasks.md"), (text) =>
+          (text ?? "").includes(`id:: ${target.id}`),
+        )
 
-          assert.include(tasksFile ?? "", `- DONE\n  id:: ${target.id}\n`)
-        }),
-      ),
-    30_000,
+        assert.include(tasksFile ?? "", `- DONE\n  id:: ${target.id}\n`)
+      }),
+    ),
   )
 
-  it.live(
-    "a rename writes the new file and moves the old one to logseq/.recycle",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const root = yield* copyOf("og-syntax-mix")
-          const core = yield* coreOn(root)
-          yield* core.OpenGraph({ graph: "og" })
-          yield* settled(root)
-          const before = yield* pageFiles(root)
-          const queries = named(yield* core.GetPages(), "queries")
-          yield* core.Dispatch({
-            command: { _tag: "RenamePage", pageId: queries.id, title: "Saved queries" },
-          })
-          const moved = yield* until(read(root, "pages/Saved queries.md"), (text) => text !== null)
+  it.effect("a rename writes the new file and moves the old one to logseq/.recycle", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* copyOf("og-syntax-mix")
+        const core = yield* coreOn(root)
+        yield* core.OpenGraph({ graph: "og" })
+        yield* settled(root)
+        const before = yield* pageFiles(root)
+        const queries = named(yield* core.GetPages(), "queries")
+        yield* core.Dispatch({
+          command: { _tag: "RenamePage", pageId: queries.id, title: "Saved queries" },
+        })
+        const moved = yield* until(read(root, "pages/Saved queries.md"), (text) => text !== null)
 
-          const recycled = yield* until(
-            read(root, "logseq/.recycle/pages_queries.md"),
-            (text) => text !== null,
-          )
+        const recycled = yield* until(
+          read(root, "logseq/.recycle/pages_queries.md"),
+          (text) => text !== null,
+        )
 
-          assert.deepStrictEqual(
-            {
-              moved,
-              recycled,
-              old: yield* until(read(root, "pages/queries.md"), (text) => text === null),
-            },
-            {
-              moved: (before["pages/queries.md"] ?? "").trimEnd(),
-              recycled: before["pages/queries.md"],
-              old: null,
-            },
-          )
-        }),
-      ),
-    30_000,
+        assert.deepStrictEqual(
+          {
+            moved,
+            recycled,
+            old: yield* until(read(root, "pages/queries.md"), (text) => text === null),
+          },
+          {
+            moved: (before["pages/queries.md"] ?? "").trimEnd(),
+            recycled: before["pages/queries.md"],
+            old: null,
+          },
+        )
+      }),
+    ),
   )
 
-  it.live(
+  it.effect(
     "a rename made before the mirror's first pass still moves the file, and adds no page",
     () =>
       Effect.scoped(
@@ -597,54 +572,50 @@ describe("the markdown mirror", () => {
           )
         }),
       ),
-    30_000,
   )
 
-  it.live(
-    "a page whose file names it apart from its title keeps writing to that file",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const root = yield* copyOf("og-syntax-mix")
-          const core = yield* coreOn(root)
-          yield* core.OpenGraph({ graph: "og" })
-          yield* settled(root)
-          const before = yield* pageFiles(root)
-          const pages = yield* core.GetPages()
+  it.effect("a page whose file names it apart from its title keeps writing to that file", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* copyOf("og-syntax-mix")
+        const core = yield* coreOn(root)
+        yield* core.OpenGraph({ graph: "og" })
+        yield* settled(root)
+        const before = yield* pageFiles(root)
+        const pages = yield* core.GetPages()
 
-          const page =
-            pages.find((one) => one.props["title"] !== undefined) ?? assert.fail("no titled page")
+        const page =
+          pages.find((one) => one.props["title"] !== undefined) ?? assert.fail("no titled page")
 
-          const tree = yield* core.GetPage({ pageId: page.id })
-          const last = tree.blocks.at(-1) ?? assert.fail("the titled page has no block")
-          yield* core.Dispatch({
-            command: {
-              _tag: "EditText",
-              blockId: last.id,
-              from: last.text.length,
-              to: last.text.length,
-              insert: " (edited)",
-            },
-          })
+        const tree = yield* core.GetPage({ pageId: page.id })
+        const last = tree.blocks.at(-1) ?? assert.fail("the titled page has no block")
+        yield* core.Dispatch({
+          command: {
+            _tag: "EditText",
+            blockId: last.id,
+            from: last.text.length,
+            to: last.text.length,
+            insert: " (edited)",
+          },
+        })
 
-          const text = yield* until(read(root, "pages/file name differs.md"), (found) =>
-            (found ?? "").includes("(edited)"),
-          )
+        const text = yield* until(read(root, "pages/file name differs.md"), (found) =>
+          (found ?? "").includes("(edited)"),
+        )
 
-          const after = yield* pageFiles(root)
-          assert.deepStrictEqual(
-            {
-              edited: (text ?? "").includes("(edited)"),
-              added: Object.keys(after).filter((path) => !(path in before)),
-            },
-            { edited: true, added: [] },
-          )
-        }),
-      ),
-    30_000,
+        const after = yield* pageFiles(root)
+        assert.deepStrictEqual(
+          {
+            edited: (text ?? "").includes("(edited)"),
+            added: Object.keys(after).filter((path) => !(path in before)),
+          },
+          { edited: true, added: [] },
+        )
+      }),
+    ),
   )
 
-  it.live(
+  it.effect(
     "Logseq desktop's half-written save merges in once, next to an edit made in seqno meanwhile",
     () =>
       Effect.scoped(
@@ -673,8 +644,10 @@ describe("the markdown mirror", () => {
             ),
           )
           const merged = "- b edited in Logseq\n\t- b1\n\t- b2 added in Logseq\n- c typed in seqno"
-          yield* until(read(root, "pages/plans.md"), (text) => text === merged, 20)
+          yield* until(read(root, "pages/plans.md"), (text) => text === merged)
           const after = yield* core.GetPage({ pageId: before.page.id })
+          const added = after.blocks[2] ?? assert.fail("missing the added block")
+          assert.isFalse(before.blocks.some((block) => block.id === added.id))
           const status = yield* Effect.orDie(Stream.runHead(core.WatchMirror()))
           assert.deepStrictEqual(
             {
@@ -690,7 +663,7 @@ describe("the markdown mirror", () => {
               blocks: [
                 [id("b"), "top", "b edited in Logseq"],
                 [id("b1"), id("b"), "b1"],
-                [after.blocks[2]?.id ?? "missing", id("b"), "b2 added in Logseq"],
+                [added.id, id("b"), "b2 added in Logseq"],
                 [id("c"), "top", "c typed in seqno"],
               ],
               left: new Array<string>(),
@@ -698,10 +671,9 @@ describe("the markdown mirror", () => {
           )
         }),
       ),
-    40_000,
   )
 
-  it.live(
+  it.effect(
     "a page made, and a page deleted, in Logseq desktop are made and deleted in seqno",
     () =>
       Effect.scoped(
@@ -710,6 +682,7 @@ describe("the markdown mirror", () => {
           const core = yield* coreOn(root)
           yield* core.OpenGraph({ graph: "plans" })
           yield* settled(root)
+          const config = yield* read(root, "logseq/config.edn")
           yield* Effect.promise(async () => {
             await writeFile(join(root, "pages", "fresh.md"), "- hello\n\t- child")
           })
@@ -726,7 +699,7 @@ describe("the markdown mirror", () => {
           )
 
           const fresh = yield* core.GetPage({ pageId: named(yield* core.GetPages(), "fresh").id })
-          yield* Effect.sleep("2500 millis")
+          yield* rescan(root, core)
           assert.deepStrictEqual(
             {
               titles: titles.filter((title) => ["fresh", "old", "plans"].includes(title)),
@@ -737,7 +710,7 @@ describe("the markdown mirror", () => {
               titles: ["fresh", "plans"],
               fresh: ["hello", "child"],
               files: {
-                "logseq/config.edn": yield* read(root, "logseq/config.edn"),
+                "logseq/config.edn": config,
                 "pages/fresh.md": "- hello\n\t- child",
                 "pages/plans.md": "- a",
               },
@@ -745,48 +718,44 @@ describe("the markdown mirror", () => {
           )
         }),
       ),
-    40_000,
   )
 
-  it.live(
-    "a page file that appears empty and fills in later gets its blocks",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const root = yield* folderWith({ "pages/plans.md": "- a" })
-          const core = yield* coreOn(root)
-          yield* core.OpenGraph({ graph: "plans" })
-          yield* settled(root)
-          yield* Effect.promise(async () => {
-            await writeFile(join(root, "pages", "late.md"), "")
-          })
-          yield* core.CheckFiles()
-          yield* until(
-            Effect.map(Effect.orDie(core.GetPages()), (pages) =>
-              pages.some((page) => page.title === "late"),
-            ),
-            (found) => found,
-          )
-          yield* Effect.promise(async () => {
-            await writeFile(join(root, "pages", "late.md"), "- hello\n\t- child")
-          })
-          yield* core.CheckFiles()
-          const late = named(yield* core.GetPages(), "late")
+  it.effect("a page file that appears empty and fills in later gets its blocks", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* folderWith({ "pages/plans.md": "- a" })
+        const core = yield* coreOn(root)
+        yield* core.OpenGraph({ graph: "plans" })
+        yield* settled(root)
+        yield* Effect.promise(async () => {
+          await writeFile(join(root, "pages", "late.md"), "")
+        })
+        yield* core.CheckFiles()
+        yield* until(
+          Effect.map(Effect.orDie(core.GetPages()), (pages) =>
+            pages.some((page) => page.title === "late"),
+          ),
+          (found) => found,
+        )
+        yield* Effect.promise(async () => {
+          await writeFile(join(root, "pages", "late.md"), "- hello\n\t- child")
+        })
+        yield* core.CheckFiles()
+        const late = named(yield* core.GetPages(), "late")
 
-          const blocks = yield* until(
-            Effect.map(Effect.orDie(core.GetPage({ pageId: late.id })), (tree) =>
-              tree.blocks.map((block) => block.text),
-            ),
-            (texts) => texts.length === 2,
-          )
+        const blocks = yield* until(
+          Effect.map(Effect.orDie(core.GetPage({ pageId: late.id })), (tree) =>
+            tree.blocks.map((block) => block.text),
+          ),
+          (texts) => texts.length === 2,
+        )
 
-          assert.deepStrictEqual(blocks, ["hello", "child"])
-        }),
-      ),
-    40_000,
+        assert.deepStrictEqual(blocks, ["hello", "child"])
+      }),
+    ),
   )
 
-  it.live(
+  it.effect(
     "a device that imports the files before the folder's history arrives never doubles a block",
     () =>
       Effect.scoped(
@@ -815,7 +784,8 @@ describe("the markdown mirror", () => {
           yield* settled(phoneRoot, "phone")
           yield* share(laptopRoot, phoneRoot)
           yield* share(phoneRoot, laptopRoot)
-          yield* Effect.sleep("12 seconds")
+          yield* laptop.WriteFilesHere()
+          yield* phone.WriteFilesHere()
 
           const outline = (core: typeof laptop) =>
             Effect.gen(function* () {
@@ -834,10 +804,9 @@ describe("the markdown mirror", () => {
           )
         }),
       ),
-    60_000,
   )
 
-  it.live(
+  it.effect(
     "a copy that imported on its own gives way to the folder's, keeping every edit once",
     () =>
       Effect.scoped(
@@ -889,7 +858,6 @@ describe("the markdown mirror", () => {
           const gone = yield* until(
             Effect.map(Effect.exit(phone.GetPages()), Exit.isFailure),
             (failed) => failed,
-            30,
           )
 
           yield* phone.OpenGraph({ graph: "plans on the phone" })
@@ -915,7 +883,6 @@ describe("the markdown mirror", () => {
                 laptop: [["a edited", "b phone"]],
                 phone: [["a edited", "b phone"]],
               }),
-            20,
           )
 
           assert.deepStrictEqual(
@@ -928,10 +895,9 @@ describe("the markdown mirror", () => {
           )
         }),
       ),
-    90_000,
   )
 
-  it.live(
+  it.effect(
     "two devices on one folder settle on one writer, and writing moves when the other device asks",
     () =>
       Effect.scoped(
@@ -957,7 +923,6 @@ describe("the markdown mirror", () => {
           const settledOn = yield* until(
             both,
             (found) => found.laptop?.device === "laptop" && found.phone?.device === "laptop",
-            20,
           )
 
           const edit = (core: typeof laptop, insert: string) =>
@@ -979,7 +944,6 @@ describe("the markdown mirror", () => {
           const viaLaptop = yield* until(
             read(root, "pages/plans.md"),
             (text) => text === "- a from the phone\n- b",
-            20,
           )
 
           yield* phone.WriteFilesHere()
@@ -987,7 +951,6 @@ describe("the markdown mirror", () => {
           const movedTo = yield* until(
             both,
             (found) => found.laptop?.device === "phone" && found.phone?.device === "phone",
-            20,
           )
 
           yield* edit(laptop, " and the laptop")
@@ -995,7 +958,6 @@ describe("the markdown mirror", () => {
           const viaPhone = yield* until(
             read(root, "pages/plans.md"),
             (text) => text === "- a and the laptop from the phone\n- b",
-            25,
           )
 
           assert.deepStrictEqual(
@@ -1015,78 +977,69 @@ describe("the markdown mirror", () => {
           )
         }),
       ),
-    90_000,
   )
 
-  it.live(
-    "pages/ going missing pauses the mirror and deletes nothing",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const root = yield* folderWith({ "pages/a.md": "- a", "pages/b.md": "- b" })
-          const core = yield* coreOn(root)
-          yield* core.OpenGraph({ graph: "ab" })
-          yield* settled(root)
-          yield* Effect.promise(async () => {
-            await rm(join(root, "pages"), { recursive: true })
-          })
-          yield* core.CheckFiles()
+  it.effect("pages/ going missing pauses the mirror and deletes nothing", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* folderWith({ "pages/a.md": "- a", "pages/b.md": "- b" })
+        const core = yield* coreOn(root)
+        yield* core.OpenGraph({ graph: "ab" })
+        yield* settled(root)
+        yield* Effect.promise(async () => {
+          await rm(join(root, "pages"), { recursive: true })
+        })
+        yield* core.CheckFiles()
 
-          const status = yield* until(
-            Effect.map(Effect.orDie(Stream.runHead(core.WatchMirror())), Option.getOrNull),
-            (found) => found?.paused !== null && found?.paused !== undefined,
-          )
+        const status = yield* until(
+          Effect.map(Effect.orDie(Stream.runHead(core.WatchMirror())), Option.getOrNull),
+          (found) => found?.paused !== null && found?.paused !== undefined,
+        )
 
-          const titles = new Set((yield* core.GetPages()).map((page) => page.title))
-          assert.deepStrictEqual(
-            { paused: status?.paused, kept: ["a", "b"].map((title) => titles.has(title)) },
-            {
-              paused:
-                "seqno stopped writing Logseq's files: the folder pages is gone, which looks like the graph's folder moved or isn't available. Nothing in seqno was deleted.",
-              kept: [true, true],
-            },
-          )
-        }),
-      ),
-    40_000,
+        const titles = new Set((yield* core.GetPages()).map((page) => page.title))
+        assert.deepStrictEqual(
+          { paused: status?.paused, kept: ["a", "b"].map((title) => titles.has(title)) },
+          {
+            paused:
+              "seqno stopped writing Logseq's files: the folder pages is gone, which looks like the graph's folder moved or isn't available. Nothing in seqno was deleted.",
+            kept: [true, true],
+          },
+        )
+      }),
+    ),
   )
 
-  it.live(
-    "another device's edit reaches the file once this device merges it",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const root = yield* copyOf("og-syntax-mix")
-          const core = yield* coreOn(root)
-          yield* core.OpenGraph({ graph: "og" })
-          yield* settled(root)
-          yield* onPhone(root, (graph) =>
-            Effect.gen(function* () {
-              const pages = yield* graph.pages
-              const tasks = pages.find((page) => page.title === "tasks") ?? assert.fail("no tasks")
-              const tree = yield* Effect.orDie(graph.page(tasks.id))
-              const first = tree.blocks[0] ?? assert.fail("tasks has no block")
-              yield* Effect.orDie(
-                graph.dispatch({
-                  _tag: "EditText",
-                  blockId: first.id,
-                  from: 4,
-                  to: 4,
-                  insert: " from the phone",
-                }),
-              )
-            }),
-          )
+  it.effect("another device's edit reaches the file once this device merges it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* copyOf("og-syntax-mix")
+        const core = yield* coreOn(root)
+        yield* core.OpenGraph({ graph: "og" })
+        yield* settled(root)
+        yield* onPhone(root, (graph) =>
+          Effect.gen(function* () {
+            const pages = yield* graph.pages
+            const tasks = pages.find((page) => page.title === "tasks") ?? assert.fail("no tasks")
+            const tree = yield* Effect.orDie(graph.page(tasks.id))
+            const first = tree.blocks[0] ?? assert.fail("tasks has no block")
+            yield* Effect.orDie(
+              graph.dispatch({
+                _tag: "EditText",
+                blockId: first.id,
+                from: 4,
+                to: 4,
+                insert: " from the phone",
+              }),
+            )
+          }),
+        )
 
-          const text = yield* until(
-            read(root, "pages/tasks.md"),
-            (found) => (found ?? "").startsWith("- TODO from the phone\n"),
-            20,
-          )
+        const text = yield* until(read(root, "pages/tasks.md"), (found) =>
+          (found ?? "").startsWith("- TODO from the phone\n"),
+        )
 
-          assert.isTrue((text ?? "").startsWith("- TODO from the phone\n- DONE\n"))
-        }),
-      ),
-    40_000,
+        assert.isTrue((text ?? "").startsWith("- TODO from the phone\n- DONE\n"))
+      }),
+    ),
   )
 })

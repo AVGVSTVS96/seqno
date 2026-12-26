@@ -18,7 +18,8 @@ export default defineConfig({
     launchOptions: { args: [browserFlag] },
   },
   webServer: {
-    command: `pnpm --filter @seqno/web build && pnpm --filter @seqno/web preview --host 127.0.0.1 --port ${port} --strictPort`,
+    command: `../../scripts/test-web --host 127.0.0.1 --port ${port} --strictPort`,
+    gracefulShutdown: { signal: "SIGTERM" as const, timeout: 5000 },
     url: `http://127.0.0.1:${port}/`,
     reuseExistingServer: false,
     timeout: 180_000,

@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+dist=$(mktemp -d "${TMPDIR:-/tmp}/seqno-web.XXXXXXXX")
+trap 'rm -rf "$dist"' EXIT
+trap 'exit 0' INT TERM
+pnpm --filter @seqno/web build --outDir "$dist" --emptyOutDir
+pnpm --filter @seqno/web preview --outDir "$dist" "$@"

@@ -1,12 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { seedOpfs } from "../src/opfs.ts"
 import { openPlugins, serveMarketplace } from "../src/plugins.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test.beforeEach(async ({ context }) => {
   await serveMarketplace(context)

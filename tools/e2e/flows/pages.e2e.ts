@@ -3,14 +3,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Page } from "@playwright/test"
 import { scrollToText } from "../design/seqno.ts"
-import { appAvailable } from "../src/env.ts"
 import { flingTo, landedWell } from "../src/fling.ts"
 import { latePictures, longOutline } from "../src/long.ts"
 import { fixtureGraph, seedOpfs } from "../src/opfs.ts"
-import { awayAndBack, crawl, landsOn, topRow } from "../src/steady.ts"
+import { awayAndBack, crawl, landsOn, settledRow } from "../src/steady.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const openShowcaseAt = async (page: Page, path: string) => {
   await seedOpfs(page, fixtureGraph("graphs/showcase"), ["graphs", "demo"])
@@ -343,8 +340,7 @@ test("Back returns to the same row of a long journal day after a fling past slow
 
   for (const stop of [0.3, 0.7]) {
     await flingTo(page, [0.9, 0.1, stop], "[role=treeitem]")
-    await page.waitForTimeout(1000)
-    const before = await topRow(page)
+    const before = await settledRow(page)
     expect(before).toMatch(/^row \d+/u)
     await awayAndBack(page)
     await landsOn(page, before)

@@ -1,10 +1,7 @@
 import type { Locator } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { journalTitle } from "../src/journal.ts"
 import { opfsFile } from "../src/opfs.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const groupNames = async (query: Locator) =>
   await query

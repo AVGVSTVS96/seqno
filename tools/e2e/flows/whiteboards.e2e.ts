@@ -1,8 +1,5 @@
-import { appAvailable } from "../src/env.ts"
 import { expect, saved, test } from "../src/test.ts"
 import { board, drag, newBoard, rename, shapes } from "../src/whiteboard.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test("draws a labeled rectangle connected to a circle, and the arrow follows the circle when it moves", async ({
   page,

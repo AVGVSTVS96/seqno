@@ -1,10 +1,7 @@
 import type { Locator, Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { fixtureGraph, seedOpfs } from "../src/opfs.ts"
 import { serveMarketplace } from "../src/plugins.ts"
 import { expect, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const viewer = (page: Page) => page.locator(".seqno-pdf")
 const menu = (page: Page) => viewer(page).locator(".seqno-pdf-menu")

@@ -2,7 +2,7 @@
 
 A TypeScript rebuild of Logseq: a local-first outliner, web first (Chrome and Edge), then iOS and desktop. The truth is a Loro CRDT edit log; SQLite is a rebuildable index. How it fits together: `docs/architecture.md`; why: `docs/decisions.md`.
 
-`pnpm check` is the gate (lefthook runs `pnpm check:fast` before each commit, CI runs `pnpm check` on Node 24 and 26). `pnpm fix` lints and formats with fixes. `pnpm --filter @seqno/web dev` runs the app, `pnpm build` builds the site with the app at `/app`, as Vercel serves it.
+`pnpm check` is the gate. Lefthook runs `pnpm check:fast` against uncommitted changes. CI runs the full gate on Node 24 and 26 for code changes, with lighter checks for site and docs changes (`scripts/ci-jobs.ts`). `pnpm fix` lints and formats with fixes. `pnpm --filter @seqno/web dev` runs the app, `pnpm build` builds the site with the app at `/app`, as Vercel serves it.
 
 ## Map
 

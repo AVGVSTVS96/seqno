@@ -1,8 +1,5 @@
-import { appAvailable } from "../src/env.ts"
 import { fixtureGraph, seedOpfs } from "../src/opfs.ts"
 import { expect, openDemo, saved, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test("linked references can include and exclude pages, remember filters and clear them", async ({
   page,
@@ -32,7 +29,7 @@ test("linked references can include and exclude pages, remember filters and clea
   await button.click()
   await dialog.getByRole("button", { name: "Remove Seed Inventory" }).click()
   await seeds.click({ modifiers: ["Shift"] })
-  await expect(dialog.getByText("Excludes", { exact: true })).toBeVisible()
+  await expect(dialog.getByText(/^Excludes/u)).toContainText("Seed Inventory")
   await page.keyboard.press("Escape")
   await expect(groups).toHaveCount(2)
   await expect(linked.getByRole("region", { name: "Seed Inventory" })).toHaveCount(0)

@@ -1,10 +1,7 @@
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { pdfWithPages } from "../src/pdf.ts"
 import { expect, saved, test } from "../src/test.ts"
 import { fireFiles, firePaste, newBoard, shapes } from "../src/whiteboard.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const bar = (page: Page) => page.getByRole("toolbar", { name: "Shape style" })
 

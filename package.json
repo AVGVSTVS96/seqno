@@ -5,15 +5,17 @@
   "type": "module",
   "scripts": {
     "prepare": "lefthook install",
-    "check": "pnpm lint && oxfmt --check && pnpm typecheck && pnpm test",
-    "check:fast": "pnpm lint && oxfmt --check && pnpm typecheck && vitest run --maxWorkers=2 --changed origin/main",
+    "check": "pnpm check:static && pnpm test",
+    "check:static": "pnpm lint && oxfmt --check && pnpm typecheck",
+    "check:fast": "pnpm check:static && vitest run --maxWorkers=2 --changed",
     "lint": "oxlint --deny-warnings",
-    "typecheck": "pnpm --recursive --workspace-concurrency=2 typecheck",
+    "typecheck": "tsc --noEmit -p scripts && pnpm --recursive --workspace-concurrency=2 typecheck",
     "test": "scripts/turn vitest run --maxWorkers=2",
     "build": "pnpm --filter @seqno/site build && pnpm --filter @seqno/web build --base /app/ --outDir ../site/dist/app",
     "fix": "oxlint --fix; oxfmt"
   },
   "devDependencies": {
+    "@interfere/landmines": "0.5.0",
     "@oxlint/plugins": "1.91.0",
     "@types/node": "24.19.1",
     "lefthook": "2.2.2",

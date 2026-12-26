@@ -1,10 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { appAvailable } from "../src/env.ts"
 import { seedOpfs } from "../src/opfs.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test("a property config.edn separates by commas shows each value as a link, and each value's page lists the block", async ({
   page,

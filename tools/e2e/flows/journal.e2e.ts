@@ -1,8 +1,5 @@
-import { appAvailable } from "../src/env.ts"
 import { journalTitle } from "../src/journal.ts"
 import { expect, restOfToday, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test("open app", async ({ page }) => {
   await page.goto("/")

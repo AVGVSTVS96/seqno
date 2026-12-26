@@ -1,9 +1,6 @@
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { expect, test } from "../src/test.ts"
 import { board, drag, newBoard } from "../src/whiteboard.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const zoomLabel = (page: Page) => page.getByRole("button", { name: "Zoom menu" })
 

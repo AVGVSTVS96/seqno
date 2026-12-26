@@ -109,12 +109,29 @@ export const topRowsOver = async (page: Page, frames: number) =>
     return seen
   }, frames)
 
+export const settledRow = async (page: Page) => {
+  await expect
+    .poll(
+      async () =>
+        await page.getByRole("main").evaluate((main) =>
+          [...main.querySelectorAll("img")].every((image) => {
+            const box = image.getBoundingClientRect()
+
+            return box.bottom < 0 || box.top > innerHeight || image.complete
+          }),
+        ),
+    )
+    .toBe(true)
+  await expect.poll(async () => await topRowsOver(page, 3)).toHaveLength(1)
+
+  return await topRow(page)
+}
+
 export const awayAndBack = async (page: Page, away: () => Promise<void> = async () => {}) => {
   await page.keyboard.press("g")
   await page.keyboard.press("a")
   await expect(page.getByRole("table", { name: "All pages" })).toBeVisible()
   await away()
-  await page.waitForTimeout(300)
   await page.goBack()
 }
 

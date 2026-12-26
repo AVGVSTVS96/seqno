@@ -1,11 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { seedOpfs } from "../src/opfs.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const outline = (color: string) => `.ls-block { outline: 3px solid ${color} }`
 

@@ -48,6 +48,7 @@ import { memoryMirrorStore } from "../mirror-store.ts"
 import type { MirrorStore } from "../mirror-store.ts"
 import { Device, GraphPlaces } from "../place.ts"
 import type { IndexFile, Starter } from "../place.ts"
+import { until } from "./clock.ts"
 
 const fixture = fileURLToPath(
   new URL("../../../../../fixtures/graphs/og-syntax-mix/", import.meta.url),
@@ -824,7 +825,7 @@ describe("the core worker on the real graph, vault and index", () => {
       ),
   )
 
-  it.live(
+  it.effect(
     "an iCloud placeholder stays in the import report until the mirror picks up its page",
     () =>
       Effect.gen(function* () {
@@ -851,11 +852,8 @@ describe("the core worker on the real graph, vault and index", () => {
             })
             yield* core.CheckFiles()
 
-            const pages = yield* core.GetPages().pipe(
-              Effect.repeat({
-                until: (found) => found.some((page) => page.title === "Seeds"),
-                schedule: Schedule.spaced("100 millis"),
-              }),
+            const pages = yield* until(core.GetPages(), (found) =>
+              found.some((page) => page.title === "Seeds"),
             )
 
             const seeds = yield* core.GetPage({ pageId: named(pages, "Seeds").id })
@@ -867,7 +865,6 @@ describe("the core worker on the real graph, vault and index", () => {
         )
         assert.deepStrictEqual((yield* open).skipped, [])
       }),
-    15_000,
   )
 
   it.effect("a folder of markdown with no edit log yet is imported as it is, not replaced", () =>

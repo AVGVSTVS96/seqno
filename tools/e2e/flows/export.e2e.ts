@@ -1,10 +1,7 @@
 import { readFile } from "node:fs/promises"
 import type { Download, Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { fixtureGraph, seedOpfs } from "../src/opfs.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const openGardenPlan = async (page: Page) => {
   await seedOpfs(page, fixtureGraph("graphs/showcase"), ["graphs", "demo"])

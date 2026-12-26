@@ -5,45 +5,10 @@ import { watchWorkerErrors } from "./worker-errors.ts"
 
 export { expect } from "@playwright/test"
 
-const editLogFiles = async (page: Page) =>
-  await page.evaluate(async () => {
-    const names: string[] = []
-
-    const walk = async (dir: FileSystemDirectoryHandle, prefix: string): Promise<void> => {
-      for await (const entry of dir.values()) {
-        if (entry.kind === "file") {
-          names.push(`${prefix}${entry.name}`)
-        } else {
-          await walk(entry, `${prefix}${entry.name}/`)
-        }
-      }
-    }
-
-    const root = await navigator.storage.getDirectory()
-    const graph = await (await root.getDirectoryHandle("graphs")).getDirectoryHandle("demo")
-    const log = await graph.getDirectoryHandle("edit-log")
-
-    for await (const entry of log.values()) {
-      if (entry.kind === "directory" && (entry.name === "updates" || entry.name === "snapshots")) {
-        await walk(entry, `${entry.name}/`)
-      }
-    }
-
-    return names.toSorted().join("\n")
-  })
-
 export const saved = async (page: Page, timeout = 5000) => {
-  await expect
-    .poll(
-      async () => {
-        const before = await editLogFiles(page)
-        await page.waitForTimeout(500)
-
-        return before !== "" && before === (await editLogFiles(page))
-      },
-      { timeout },
-    )
-    .toBe(true)
+  await expect(page.locator("[data-save-state]")).toHaveAttribute("data-save-state", "saved", {
+    timeout,
+  })
 }
 
 export const todayOn = (page: Page) =>

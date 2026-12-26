@@ -1,12 +1,12 @@
 import { defineConfig } from "@playwright/test"
-import { baseURL, externalUrl, managedServer, webAppExists } from "./src/env.ts"
+import { baseURL, externalUrl, managedServer } from "./src/env.ts"
 
 const ci = process.env["CI"] !== undefined
 
 const config = defineConfig({
   testDir: "flows",
   testMatch: "*.e2e.ts",
-  workers: 1,
+  workers: ci ? 2 : 1,
   fullyParallel: true,
   forbidOnly: ci,
   reporter: ci ? [["github"], ["html", { open: "never" }]] : "list",
@@ -14,12 +14,12 @@ const config = defineConfig({
     baseURL,
     channel: "chrome",
     headless: true,
-    screenshot: "on",
+    screenshot: ci ? "only-on-failure" : "on",
     trace: "retain-on-failure",
   },
 })
 
-if (externalUrl === undefined && webAppExists) {
+if (externalUrl === undefined) {
   config.webServer = managedServer
 }
 

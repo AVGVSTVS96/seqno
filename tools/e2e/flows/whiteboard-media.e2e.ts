@@ -1,9 +1,6 @@
-import { appAvailable } from "../src/env.ts"
 import { opfsFiles } from "../src/opfs.ts"
 import { expect, saved, test } from "../src/test.ts"
 import { board, drag, fireFiles, newBoard, shapes } from "../src/whiteboard.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test("an image dropped on a board is saved in assets/ and lands at half its size where it fell", async ({
   page,

@@ -1,9 +1,6 @@
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { fixtureGraph, loadGraphFolder, opfsFiles } from "../src/opfs.ts"
 import { expect, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const updates = async (page: Page) =>
   await page.evaluate(async () => {
@@ -31,22 +28,31 @@ const updates = async (page: Page) =>
   })
 
 test("a demo graph compacts its own edit log while you type", async ({ page, seqno }) => {
+  // oxlint-disable-next-line landmines/no-flake-masking -- Each of 100 separate saves must finish before the next edit.
   test.setTimeout(60_000)
   await seqno.openDemoGraph()
   await seqno.today.getByRole("treeitem").first().click()
   await page.keyboard.press("End")
 
-  for (let key = 0; key < 120; key++) {
-    await page.keyboard.type(String(key % 10))
-    await expect(page.locator("[data-save-state]")).toHaveAttribute("data-save-state", "saved")
+  const digits = "0123456789".repeat(10)
+
+  for (const digit of digits.slice(0, 90)) {
+    await page.keyboard.type(digit)
+    await seqno.saved()
   }
 
-  expect(await updates(page)).toBeGreaterThanOrEqual(100)
-  await expect.poll(async () => await updates(page), { timeout: 30_000 }).toBeLessThan(10)
+  expect(await updates(page)).toBeGreaterThanOrEqual(90)
+
+  for (const digit of digits.slice(90)) {
+    await page.keyboard.type(digit)
+    await seqno.saved()
+  }
+
+  await expect.poll(async () => await updates(page), { timeout: 15_000 }).toBeLessThan(10)
   const snapshots = Object.keys(await opfsFiles(page, ["graphs", "demo", "edit-log", "snapshots"]))
   expect(snapshots.length).toBe(1)
   await page.reload()
-  await expect(seqno.today.getByRole("treeitem").first()).toContainText("0123456789")
+  await expect(seqno.today.getByRole("treeitem").first()).toContainText(digits)
 })
 
 const copyFolder = async (page: Page, from: readonly string[], to: readonly string[]) => {

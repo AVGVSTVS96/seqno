@@ -1,11 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { appAvailable } from "../src/env.ts"
 import { loadGraphFolder } from "../src/opfs.ts"
 import { expect, saved, test } from "../src/test.ts"
 import { board, newBoard, shapes } from "../src/whiteboard.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test.use({ onboarded: false })
 
@@ -15,7 +12,6 @@ const onboardingFile =
 test("the first board you create is filled with Logseq's own onboarding board, once", async ({
   page,
 }) => {
-  test.setTimeout(90_000)
   await page.route(onboardingFile, async (route) => {
     await expect(page.getByText("Loading onboarding whiteboard ...")).toBeVisible()
     await route.continue()
@@ -58,7 +54,7 @@ test("when the onboarding file can't be fetched, the board opens empty", async (
   await page.route(onboardingFile, async (route) => {
     await route.abort()
   })
-  await newBoard(page)
+  await Promise.all([page.waitForRequest(onboardingFile), newBoard(page)])
   await expect(page.getByText("Loading onboarding whiteboard ...")).toHaveCount(0)
   await expect(board(page).locator(".wb-shape")).toHaveCount(0)
 })
@@ -66,7 +62,6 @@ test("when the onboarding file can't be fetched, the board opens empty", async (
 test("the first click on Whiteboards in the sidebar welcomes you, and Start whiteboarding runs Logseq's two-step tour", async ({
   page,
 }, testInfo) => {
-  test.setTimeout(90_000)
   const graph = testInfo.outputPath("my-notes")
   await mkdir(join(graph, "pages"), { recursive: true })
   await writeFile(join(graph, "pages", "ideas.md"), "- sketch the [[Garden]]")

@@ -1,8 +1,5 @@
-import { appAvailable } from "../src/env.ts"
 import { expect, test } from "../src/test.ts"
 import { board, drag, newBoard, rename, shapes } from "../src/whiteboard.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test("a shape's Link button links it to a page: Quick Links show it on hover, and the page lists the board in its linked references", async ({
   page,

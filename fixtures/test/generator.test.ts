@@ -41,14 +41,28 @@ describe("generateGraph", () => {
   })
 
   it("lists parents before children and only references things that exist", () => {
-    const pageNames = new Set(graph.pages.map((p) => p.name))
+    const pageNames = new Set(graph.pages.map((page) => page.name))
     const seen = new Set<string>()
-    for (const b of graph.blocks) {
-      if (b.parentId !== null) expect(seen.has(b.parentId)).toBe(true)
-      seen.add(b.id)
-      for (const [, name] of b.text.matchAll(/\[\[([^\]]+)\]\]/g)) expect(pageNames.has(name!)).toBe(true)
+    const missing = new Set<string>()
+
+    for (const block of graph.blocks) {
+      if (block.parentId !== null && !seen.has(block.parentId)) {
+        missing.add(`parent ${block.parentId} before ${block.id}`)
+      }
+
+      seen.add(block.id)
+      for (const [, name = ""] of block.text.matchAll(/\[\[([^\]]+)\]\]/gu)) {
+        if (!pageNames.has(name)) missing.add(`page ${name}`)
+      }
     }
-    for (const b of graph.blocks) for (const [, id] of b.text.matchAll(/\(\(([0-9a-f-]{36})\)\)/g)) expect(seen.has(id!)).toBe(true)
+
+    for (const block of graph.blocks) {
+      for (const [, id = ""] of block.text.matchAll(/\(\(([0-9a-f-]{36})\)\)/gu)) {
+        if (!seen.has(id)) missing.add(`block ${id}`)
+      }
+    }
+
+    expect([...missing]).toEqual([])
     expect(/[^\x00-\x7f]/.test(graph.blocks.map((b) => b.text).join(""))).toBe(false)
   })
 })

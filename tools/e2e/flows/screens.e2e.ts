@@ -5,12 +5,11 @@ import { editBlock, openSeqno } from "../design/seqno.ts"
 import { materializeShowcase } from "../design/showcase.ts"
 import { themes } from "../design/theme.ts"
 import type { Theme } from "../design/theme.ts"
-import { appAvailable } from "../src/env.ts"
 import { seedOpfs } from "../src/opfs.ts"
 import { expect, test } from "../src/test.ts"
 
 test.skip(
-  !appAvailable || process.env["SEQNO_SCREENS"] === undefined,
+  process.env["SEQNO_SCREENS"] === undefined,
   "set SEQNO_SCREENS=1 to refresh docs/screenshots",
 )
 

@@ -1,9 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { openPlugins, serveMarketplace, serveOlderVersion } from "../src/plugins.ts"
 import { expect, test, todayOn } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 test.beforeEach(async ({ context }) => {
   await serveMarketplace(context)
@@ -65,7 +62,6 @@ test("Check all updates finds a plugin's newer version, and Update all of select
   context,
   seqno,
 }) => {
-  test.slow()
   await seqno.openDemoGraph()
   await expect
     .poll(async () => await page.evaluate(() => navigator.serviceWorker.controller !== null))
@@ -222,7 +218,6 @@ test("a crowded header caps the plugin buttons' row as Logseq does, at the room 
   page,
   seqno,
 }) => {
-  test.slow()
   await page.setViewportSize({ width: 520, height: 800 })
   await seqno.openDemoGraph()
 

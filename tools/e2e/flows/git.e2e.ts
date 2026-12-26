@@ -1,10 +1,7 @@
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { opfsFile } from "../src/opfs.ts"
 import { serveMarketplace, settingsSaved } from "../src/plugins.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const runGit = async (page: Page, command: string) => {
   await page.keyboard.press("ControlOrMeta+Shift+Digit1")
@@ -137,6 +134,7 @@ test("Git auto commit commits on its interval with Logseq's message, once Settin
   await expect(history).toContainText("Auto saved by Logseq")
   await page.keyboard.press("Escape")
   await page.reload()
+  await expect(page.getByRole("heading", { level: 1, name: "Tomatoes" })).toBeVisible()
   await page.keyboard.press("t")
   await page.keyboard.press("s")
   await settings.getByRole("tab", { name: "Version control" }).click()

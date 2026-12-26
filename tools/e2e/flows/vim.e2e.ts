@@ -1,8 +1,5 @@
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { expect, restOfToday, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const welcome = "Welcome to the seqno demo graph"
 const second = "Open Getting started to see how pages link"

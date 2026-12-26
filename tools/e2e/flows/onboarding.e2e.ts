@@ -1,11 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { Page } from "@playwright/test"
-import { appAvailable } from "../src/env.ts"
 import { loadGraphFolder } from "../src/opfs.ts"
 import { expect, openDemo, test } from "../src/test.ts"
-
-test.skip(!appAvailable, "waits on apps/web")
 
 const leftSidebar = (page: Page) => page.getByRole("complementary", { name: "Left sidebar" })
 
@@ -347,12 +344,13 @@ test.describe("tips in a demo graph", () => {
   test("no tip appears while a menu is open, and the next one waits for the menu to close", async ({
     page,
   }) => {
+    await page.clock.install()
     await recordTips(page)
     await openDemo(page)
     await page.getByRole("button", { name: "Help" }).click()
     const help = page.getByRole("menu", { name: "Help" })
     await expect(help).toBeVisible()
-    await page.waitForTimeout(1500)
+    await page.clock.runFor(1500)
     await expect(tip(page)).toHaveCount(0)
     await page.keyboard.press("Escape")
     await expect(help).toBeHidden()
@@ -363,6 +361,7 @@ test.describe("tips in a demo graph", () => {
   test("choosing a graph, then switching graphs from the graph menu, shows only the new graph's tip", async ({
     page,
   }) => {
+    await page.clock.install()
     await recordTips(page)
     await openDemo(page)
     await page.getByRole("button", { name: "Toggle left sidebar" }).click()
@@ -374,7 +373,7 @@ test.describe("tips in a demo graph", () => {
     await expect(tip(page)).toHaveText("This is the Developer graph. Switch graphs here.")
     expect(await openedTips(page)).toEqual(["graph-menu:developer"])
     await page.mouse.move(900, 500)
-    await page.waitForTimeout(1500)
+    await page.clock.runFor(1500)
     await expect(tip(page)).toHaveText("This is the Developer graph. Switch graphs here.")
     expect(await openedTips(page)).toEqual(["graph-menu:developer"])
   })
