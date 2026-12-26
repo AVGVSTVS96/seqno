@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { assert, describe, it } from "@effect/vitest"
-import { Clock, Context, Effect, Exit, Layer, Option, Schedule, Stream } from "effect"
+import { Clock, Context, Effect, Exit, Latch, Layer, Option, Schedule, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { RpcTest } from "effect/rpc"
 import { TestClock } from "effect/testing"
@@ -502,6 +502,53 @@ describe("the markdown mirror", () => {
         assert.include(tasksFile ?? "", `- DONE\n  id:: ${target.id}\n`)
       }),
     ),
+  )
+
+  it.effect(
+    "a reference added during a folder scan writes the target id before the mirror settles",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* folderWith({ "pages/a.md": "- target", "pages/b.md": "- source" })
+          const disk = nodeStorage(root)
+          const reading = yield* Latch.make(false)
+          const resume = yield* Latch.make(false)
+          let pause = false
+
+          const core = yield* coreOn(root, "laptop", {
+            ...disk,
+            read: (path) =>
+              pause && path === "pages/a.md"
+                ? Effect.andThen(reading.open, Effect.andThen(resume.await, disk.read(path)))
+                : disk.read(path),
+          })
+
+          yield* core.OpenGraph({ graph: "ab" })
+          const pages = yield* core.GetPages()
+
+          const target =
+            (yield* core.GetPage({ pageId: named(pages, "a").id })).blocks[0] ??
+            assert.fail("missing target")
+
+          const source =
+            (yield* core.GetPage({ pageId: named(pages, "b").id })).blocks[0] ??
+            assert.fail("missing source")
+
+          pause = true
+          yield* TestClock.adjust("1 second")
+          yield* reading.await
+          const ref = ` ((${target.id}))`
+          yield* core.Dispatch({
+            command: { _tag: "EditText", blockId: source.id, from: 6, to: 6, insert: ref },
+          })
+          yield* resume.open
+          yield* settled(root)
+          assert.deepStrictEqual(
+            [yield* read(root, "pages/a.md"), yield* read(root, "pages/b.md")],
+            [`- target\n  id:: ${target.id}`, `- source${ref}`],
+          )
+        }),
+      ),
   )
 
   it.effect("a rename writes the new file and moves the old one to logseq/.recycle", () =>

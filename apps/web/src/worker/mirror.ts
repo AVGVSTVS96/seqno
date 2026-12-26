@@ -221,7 +221,7 @@ export const openMirror = (deps: MirrorDeps) =>
     })
 
     const wake = yield* Latch.make(false)
-    const dirtyPages = new Set<PageId>()
+    let dirtyPages = new Set<PageId>()
     const dirtyPaths = new Set<string>()
     const byPath = new Map<string, FileRecord>()
     const byPage = new Map<PageId, string>()
@@ -1022,13 +1022,15 @@ export const openMirror = (deps: MirrorDeps) =>
         }
       }
 
+      const pages = dirtyPages
+      dirtyPages = new Set<PageId>()
       const begun = yield* graph.version
       state.counts = yield* Effect.orElseSucceed(deps.index.blockRefCounts, () => ({}))
       state.pages = new Map((yield* graph.pages).map((page) => [page.name, page]))
 
       const expected = new Set(
         [...state.pages.values()].flatMap((page) =>
-          dirtyPages.has(page.id) && !byPage.has(page.id) ? [mirrorPath(page, config)] : [],
+          pages.has(page.id) && !byPage.has(page.id) ? [mirrorPath(page, config)] : [],
         ),
       )
 
@@ -1056,9 +1058,6 @@ export const openMirror = (deps: MirrorDeps) =>
       if (!state.reconciled && !later) {
         state.reconciled = true
       }
-
-      const pages = [...dirtyPages]
-      dirtyPages.clear()
 
       for (const page of pages) {
         if (!state.reconciled && !byPage.has(page)) {
