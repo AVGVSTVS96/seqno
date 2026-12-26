@@ -175,9 +175,9 @@ const stack = [
 ] as const
 
 const roadmap = [
-  ["now", "The web app, in Chrome and Edge."],
-  ["next", "Safe for big, real graphs, with edits written back to Logseq markdown."],
-  ["later", "iOS with iCloud Drive, and a desktop app."],
+  ["now", "The web app in Chrome and Edge, plus a desktop build you can run from source."],
+  ["next", "Faster imports for large graphs and sync testing on two Macs."],
+  ["later", "iOS with iCloud Drive and desktop installers."],
 ] as const
 
 function Margin({ no, title, id }: { no: string; title: string; id?: string }) {

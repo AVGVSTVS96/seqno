@@ -13,6 +13,33 @@ declare global {
 
 test.skip(!appAvailable, "waits on apps/web")
 
+for (const feature of ["showDirectoryPicker", "SharedWorker", "storage", "locks"]) {
+  test(`an unsupported browser without ${feature} gets links to Chrome and Edge`, async ({
+    page,
+  }) => {
+    await page.addInitScript((name) => {
+      const target = name === "storage" || name === "locks" ? navigator : window
+      Object.defineProperty(target, name, { value: undefined })
+    }, feature)
+    await page.goto("page/garden%20plan")
+    const notice = page.getByRole("main")
+    await expect(
+      notice.getByRole("heading", { name: "This browser can’t run seqno" }),
+    ).toBeVisible()
+    await expect(notice.getByRole("link", { name: "Google Chrome" })).toHaveAttribute(
+      "href",
+      "https://www.google.com/chrome/",
+    )
+    await expect(notice.getByRole("link", { name: "Microsoft Edge" })).toHaveAttribute(
+      "href",
+      "https://www.microsoft.com/edge",
+    )
+    expect(
+      await page.evaluate(async () => await navigator.serviceWorker.getRegistrations()),
+    ).toEqual([])
+  })
+}
+
 const beds = "Beds run north to south so neither row shades the other."
 
 const showsPages = async (page: Page, count: string) => {

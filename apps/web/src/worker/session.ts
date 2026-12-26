@@ -48,7 +48,7 @@ import type { GraphGit } from "./git.ts"
 import { todaysJournal } from "./journal.ts"
 import { hasEditLog, openEditLog, removeFiles } from "./layout.ts"
 import { openMergeBack } from "./merge-back.ts"
-import { openMirror } from "./mirror.ts"
+import { fileStat, openMirror } from "./mirror.ts"
 import type { Mirror, MirrorDeps } from "./mirror.ts"
 import { openSaveLog } from "./saving.ts"
 import type { SaveLog } from "./saving.ts"
@@ -73,7 +73,7 @@ export interface Session {
   readonly saving: SaveLog
   readonly assets: AssetFiles
   readonly appFiles: AppFiles
-  readonly skipped: readonly SkippedFile[]
+  readonly skipped: (first: boolean) => Effect.Effect<readonly SkippedFile[]>
   readonly newPageFormat: "org" | undefined
   readonly record: <E, R>(
     change: Effect.Effect<readonly GraphEvent[], E, R>,
@@ -102,6 +102,37 @@ const skippedFile = ImportIssue.match({
     reason: `repeats the block id ${id}, so that block got a new one`,
   }),
 })
+
+const reportOf = (issues: readonly ImportIssue[]) =>
+  issues.map(skippedFile).toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+
+const pendingImports = (place: GraphPlace) =>
+  Effect.gen(function* () {
+    const files = yield* place.mirrorStore.skipped
+
+    if (files.length === 0) {
+      return files
+    }
+
+    const stat = fileStat(place.file)
+
+    const pending = yield* Effect.filter(
+      files,
+      ({ path }) =>
+        Effect.flatMap(place.mirrorStore.tracks(path), (tracked) =>
+          tracked
+            ? Effect.succeed(false)
+            : Effect.map(stat(path), (file) => file._tag !== "Missing"),
+        ),
+      { concurrency: 16 },
+    )
+
+    if (pending.length !== files.length) {
+      yield* place.mirrorStore.setSkipped(pending)
+    }
+
+    return pending
+  })
 
 const refsOf = (event: GraphEvent): readonly string[] =>
   event._tag === "BlockUpserted"
@@ -595,19 +626,18 @@ export const openSession = (place: GraphPlace) =>
     const gaveWay = yield* Latch.make(false)
     const synced = yield* vault.sync(replica)
     yield* writers.heard(synced, yield* lineage)
-    const skipped: SkippedFile[] = []
+    let importedFiles: readonly SkippedFile[] | undefined
 
     if (synced.merged.length === 0 && synced.waiting.length === 0) {
       const imported = yield* importGraph.pipe(
         Effect.provide(Layer.merge(layerFolder(place.storage), LogseqSyntaxLive)),
       )
 
-      skipped.push(
-        ...imported.issues
-          .map(skippedFile)
-          .toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
-      )
+      importedFiles = reportOf(imported.issues)
       yield* place.mirrorStore.clear
+      yield* place.mirrorStore.setSkipped(
+        reportOf(imported.issues.filter((issue) => issue._tag !== "DuplicateBlockId")),
+      )
       const seeded = yield* graph.seed(log.incoming(imported.pages))
 
       if (Option.isSome(seeded.update)) {
@@ -781,7 +811,10 @@ export const openSession = (place: GraphPlace) =>
       saving,
       assets,
       appFiles,
-      skipped,
+      skipped: (first) =>
+        first && importedFiles !== undefined
+          ? Effect.succeed(importedFiles)
+          : pendingImports(place),
       record,
       indexed: indexed.await,
       rebuildIndex: Effect.andThen(fillIndex(true), indexed.await),

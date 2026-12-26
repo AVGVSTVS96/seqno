@@ -14,11 +14,14 @@ import {
 import type { BlockFacets, PageFacets, Prop } from "./facets.ts"
 import { touch } from "./keys.ts"
 import type { Changes, Facet } from "./keys.ts"
+import type { BlockEdit } from "./queries.ts"
 import { IndexError } from "./sqlite.ts"
 import type { Row, Statements } from "./sqlite.ts"
 
 const Rid = Schema.Int
 const decodeRid = Schema.decodeUnknownSync(Schema.Tuple([Rid]))
+
+const decodeLocation = Schema.decodeUnknownSync(Schema.Tuple([Rid, Schema.Int]))
 
 const decodeBlock = Schema.decodeUnknownSync(
   Schema.Tuple([Rid, Rid, Schema.NullOr(Rid), Schema.String, Schema.Number, Schema.Number]),
@@ -76,7 +79,12 @@ const ridOf = (rows: readonly Row[], missing: string): number => {
   return decodeRid(row)[0]
 }
 
-export const indexer = (db: Statements, changes: Changes, properties: PropertyConfig) => {
+export const indexer = (
+  db: Statements,
+  changes: Changes,
+  properties: PropertyConfig,
+  edited?: (read: () => BlockEdit) => void,
+) => {
   const backlinks = new Map<number, number>()
   const relink = (page: number, by: number) => backlinks.set(page, (backlinks.get(page) ?? 0) + by)
 
@@ -99,17 +107,46 @@ export const indexer = (db: Statements, changes: Changes, properties: PropertyCo
     return pages
   }
 
-  const pageRid = (id: PageId) =>
-    ridOf(
-      db.all("SELECT rid FROM pages WHERE id = ?", [id]),
-      `page ${id} is not indexed: send its PageUpserted before its blocks`,
-    )
+  const pageRows = new Map<PageId, readonly [number, number]>()
+  const blockRows = new Map<BlockId, number>()
 
-  const blockRid = (id: BlockId) =>
-    ridOf(
+  const pageInfo = (id: PageId) => {
+    const known = pageRows.get(id)
+
+    if (known !== undefined) {
+      return known
+    }
+
+    const row = db.all("SELECT rid, org FROM pages WHERE id = ?", [id])[0]
+
+    if (row === undefined) {
+      throw new IndexError({
+        message: `page ${id} is not indexed: send its PageUpserted before its blocks`,
+      })
+    }
+
+    const info = decodeLocation(row)
+    pageRows.set(id, info)
+
+    return info
+  }
+
+  const blockRid = (id: BlockId) => {
+    const known = blockRows.get(id)
+
+    if (known !== undefined) {
+      return known
+    }
+
+    const rid = ridOf(
       db.all("SELECT rid FROM blocks WHERE id = ?", [id]),
       `block ${id} is not indexed: send a parent's BlockUpserted before its children`,
     )
+
+    blockRows.set(id, rid)
+
+    return rid
+  }
 
   const readBlock = (id: BlockId) => {
     const row = db.all(
@@ -309,6 +346,7 @@ export const indexer = (db: Statements, changes: Changes, properties: PropertyCo
           `page ${page.id} could not be inserted`,
         )
 
+        pageRows.set(page.id, [rid, page.format === "org" ? 1 : 0])
         db.run("INSERT INTO page_names VALUES (?, ?, 0)", [page.name, rid])
         syncPageFacets(rid, NO_PAGE_FACETS, after)
         recount(rid)
@@ -343,6 +381,8 @@ export const indexer = (db: Statements, changes: Changes, properties: PropertyCo
     },
 
     PageDeleted: ({ pageId }) => {
+      pageRows.delete(pageId)
+      blockRows.clear()
       const row = db.all("SELECT rid FROM pages WHERE id = ?", [pageId])[0]
 
       if (row === undefined) {
@@ -371,11 +411,10 @@ export const indexer = (db: Statements, changes: Changes, properties: PropertyCo
     },
 
     BlockUpserted: ({ block, createdAt, updatedAt }) => {
-      const page = pageRid(block.pageId)
+      const [page, org] = pageInfo(block.pageId)
       const parent = block.parentId === null ? null : blockRid(block.parentId)
-      const org = db.all("SELECT 1 FROM pages WHERE rid = ? AND org = 1", [page]).length > 0
       const text = indexedText(block)
-      const after = blockFacets(text, block.props, properties, org ? "org" : "markdown")
+      const after = blockFacets(text, block.props, properties, org === 1 ? "org" : "markdown")
       const old = readBlock(block.id)
 
       if (old === undefined) {
@@ -387,6 +426,7 @@ export const indexer = (db: Statements, changes: Changes, properties: PropertyCo
           `block ${block.id} could not be inserted`,
         )
 
+        blockRows.set(block.id, rid)
         db.run("INSERT INTO fts (rowid, content) VALUES (?, ?)", [rid, text])
         syncFacets(rid, page, NO_FACETS, after)
         touchLifecycle()
@@ -425,7 +465,27 @@ export const indexer = (db: Statements, changes: Changes, properties: PropertyCo
         moveToPage(rid, oldPage, page)
       }
 
-      syncFacets(rid, page, readFacets(rid), after)
+      const before = readFacets(rid)
+      syncFacets(rid, page, before, after)
+
+      if (oldPage === page && oldParent === parent) {
+        edited?.(() => {
+          const pageRow = decodePage(
+            db.all("SELECT rid, name, name_lc, day FROM pages WHERE rid = ?", [page])[0],
+          )
+
+          const shared = {
+            id: block.id,
+            parent: block.parentId,
+            page: { ...readPageFacets(page), name: pageRow[2], day: pageRow[3] },
+          }
+
+          return [
+            { ...shared, ...before, content, created, updated },
+            { ...shared, ...after, content: text, created: createdAt, updated: updatedAt },
+          ]
+        })
+      }
     },
 
     BlockMoved: ({ blockId, pageId, parentId }) => {
@@ -436,7 +496,7 @@ export const indexer = (db: Statements, changes: Changes, properties: PropertyCo
       }
 
       const [rid, oldPage, oldParent] = old
-      const page = pageRid(pageId)
+      const [page] = pageInfo(pageId)
       const parent = parentId === null ? null : blockRid(parentId)
 
       if (oldParent !== parent) {
@@ -451,6 +511,7 @@ export const indexer = (db: Statements, changes: Changes, properties: PropertyCo
     },
 
     BlockDeleted: ({ blockId }) => {
+      blockRows.clear()
       const old = readBlock(blockId)
 
       if (old === undefined) {

@@ -9,6 +9,7 @@ import type { GraphEvent, Props } from "@seqno/domain"
 import { Index } from "@seqno/index"
 import type { LiveQuery, Sqlite } from "@seqno/index"
 import { layerNode } from "@seqno/index/node"
+import { parseLogseqQuery } from "@seqno/query"
 import { layerWasmMemory } from "@seqno/index/wasm"
 
 const pageId = (n: number) => PageId.make(`01920000-0000-7000-8000-1${String(n).padStart(11, "0")}`)
@@ -605,6 +606,39 @@ FROM pages p ORDER BY p.id`
     ),
   )
 
+  it.effect("a deleted page and its descendants cannot be reused by later events in a batch", () =>
+    usingIndex(sqlite())((index) =>
+      Effect.gen(function* () {
+        const family = [
+          upsertPage(notes, "Notes"),
+          upsertBlock(blockId(1), notes, "root"),
+          upsertBlock(blockId(2), notes, "child", { parentId: blockId(1) }),
+        ]
+
+        const missingParent = yield* index
+          .apply([
+            ...family,
+            { _tag: "BlockDeleted", blockId: blockId(1), pageId: notes },
+            upsertBlock(blockId(3), notes, "orphan", { parentId: blockId(2) }),
+          ])
+          .pipe(Effect.flip)
+
+        assert.include(missingParent.message, `block ${blockId(2)} is not indexed`)
+
+        const missingPage = yield* index
+          .apply([
+            ...family,
+            { _tag: "PageDeleted", pageId: notes },
+            upsertBlock(blockId(4), notes, "orphan"),
+          ])
+          .pipe(Effect.flip)
+
+        assert.include(missingPage.message, `page ${notes} is not indexed`)
+        assert.deepStrictEqual(yield* index.query("SELECT count(*) FROM blocks"), [[0]])
+      }),
+    ),
+  )
+
   it.effect("rejects a batch whose blocks arrive before their page, and keeps the old state", () =>
     usingIndex(sqlite())((index) =>
       Effect.gen(function* () {
@@ -670,6 +704,75 @@ FROM pages p ORDER BY p.id`
         yield* Effect.sleep("20 millis")
         yield* index.apply([upsertBlock(blockId(1), notes, "#other #release")])
         assert.deepStrictEqual(yield* Queue.take(release), [[1]])
+      }).pipe(Effect.scoped),
+    ),
+  )
+
+  it.live("skips edits outside the result, but re-runs when a block enters or leaves", () =>
+    usingIndex(sqlite())((index) =>
+      Effect.gen(function* () {
+        yield* index.apply([upsertPage(notes, "Notes"), upsertBlock(blockId(1), notes, "plain")])
+        const query = yield* Effect.fromResult(parseLogseqQuery("(and (task todo) (tag work))"))
+
+        const results = yield* Stream.toQueue(index.watchQuery(query, { today: 20_261_006 }), {
+          capacity: "unbounded",
+        })
+
+        assert.deepStrictEqual(yield* Queue.take(results), [])
+        yield* index.apply([upsertBlock(blockId(1), notes, "TODO plain")])
+        yield* Effect.sleep("20 millis")
+        yield* index.apply([upsertBlock(blockId(1), notes, "TODO #work")])
+        assert.deepStrictEqual(yield* Queue.take(results), [[1]])
+        yield* index.apply([upsertBlock(blockId(1), notes, "DONE #work")])
+        assert.deepStrictEqual(yield* Queue.take(results), [])
+      }).pipe(Effect.scoped),
+    ),
+  )
+
+  it.live("uses newly added aliases to match future edits in a running query", () =>
+    usingIndex(sqlite())((index) =>
+      Effect.gen(function* () {
+        yield* index.apply([
+          upsertPage(project, "Project"),
+          upsertBlock(blockId(1), project, "plain"),
+        ])
+        const query = yield* Effect.fromResult(parseLogseqQuery("[[project]]"))
+
+        const results = yield* Stream.toQueue(index.watchQuery(query, { today: 20_261_006 }), {
+          capacity: "unbounded",
+        })
+
+        assert.deepStrictEqual(yield* Queue.take(results), [])
+        yield* index.apply([upsertPage(project, "Project", { alias: "proj" })])
+        assert.deepStrictEqual(yield* Queue.take(results), [])
+        yield* index.apply([upsertBlock(blockId(1), project, "see [[proj]]")])
+        assert.deepStrictEqual(yield* Queue.take(results), [[1]])
+        yield* index.apply([upsertPage(project, "Project")])
+        assert.deepStrictEqual(yield* Queue.take(results), [])
+      }).pipe(Effect.scoped),
+    ),
+  )
+
+  it.live("a changed ancestor can remove its children from live results", () =>
+    usingIndex(sqlite())((index) =>
+      Effect.gen(function* () {
+        yield* index.apply([
+          upsertPage(notes, "Notes"),
+          upsertBlock(blockId(1), notes, "heading"),
+          upsertBlock(blockId(2), notes, "TODO ship", { parentId: blockId(1) }),
+        ])
+
+        const query = yield* Effect.fromResult(
+          parseLogseqQuery("(and (task todo) (not (under (task doing))))"),
+        )
+
+        const results = yield* Stream.toQueue(index.watchQuery(query, { today: 20_261_006 }), {
+          capacity: "unbounded",
+        })
+
+        assert.deepStrictEqual(yield* Queue.take(results), [[2]])
+        yield* index.apply([upsertBlock(blockId(1), notes, "DOING heading")])
+        assert.deepStrictEqual(yield* Queue.take(results), [])
       }).pipe(Effect.scoped),
     ),
   )

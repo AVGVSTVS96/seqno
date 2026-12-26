@@ -35,6 +35,16 @@ describe(renameRefs, () => {
 })
 
 describe(renameInProperty, () => {
+  it("keeps linked reference filters pointing to renamed pages and leaves other filters alone", () => {
+    expect(
+      renameInProperty("filters", '{"garden plan" false, "books" true}', isGardenPlan, "New Plot"),
+    ).toBe('{"new plot" false, "books" true}')
+    expect(renameInProperty("filters", '{"books"  true}', isGardenPlan, "X")).toBe(
+      '{"books"  true}',
+    )
+    expect(renameInProperty("filters", "{broken", isGardenPlan, "X")).toBe("{broken")
+  })
+
   it("rewrites list items in tags and alias, and links in other values", () => {
     expect(renameInProperty("tags", "Garden Plan, compost", isGardenPlan, "Garden Plan X")).toBe(
       "Garden Plan X, compost",

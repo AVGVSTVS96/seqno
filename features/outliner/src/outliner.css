@@ -661,13 +661,13 @@
   border-radius: var(--radius-sm);
   line-height: 0;
   vertical-align: middle;
-  resize: horizontal;
+  resize: both;
 }
 
 .seqno-image-frame > img.seqno-image {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
 }
 
 .seqno-image-overlay,

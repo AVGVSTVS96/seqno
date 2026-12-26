@@ -23,6 +23,7 @@ export interface PageParts {
   readonly "seqno-references-head": readonly []
   readonly "seqno-references-body": readonly []
   readonly "seqno-references-group": readonly []
+  readonly "seqno-reference-filters": readonly []
   readonly "seqno-graph-view": readonly []
   readonly "graph-root": readonly []
   readonly "graph-toolbar": readonly []
@@ -79,6 +80,8 @@ export const pageParts: Table<PageParts> = {
   "seqno-references-body": () => ({ className: "references-blocks" }),
   // https://github.com/logseq/logseq/blob/0.10.9/src/main/frontend/components/block.cljs#L3529
   "seqno-references-group": () => ({ className: "references-blocks-item" }),
+  // https://github.com/logseq/logseq/blob/0.10.9/src/main/frontend/components/reference.cljs#L59
+  "seqno-reference-filters": () => ({ className: "ls-filters filters" }),
   // https://github.com/logseq/logseq/blob/0.10.9/src/main/frontend/components/page.cljs#L809
   "seqno-graph-view": () => ({ className: "", id: "global-graph" }),
   // https://github.com/logseq/logseq/blob/0.10.9/src/main/frontend/extensions/graph.cljs#L61

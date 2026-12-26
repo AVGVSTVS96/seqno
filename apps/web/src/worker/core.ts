@@ -17,17 +17,12 @@ import {
 import { SecureRandom } from "effect/crypto"
 import { BlockId, PageId, normalizePageName } from "@seqno/domain"
 import type { Block, Command, Page } from "@seqno/domain"
-import { isReadKey } from "@seqno/index"
 import type { BlockHit, GraphPage, Row } from "@seqno/index"
 import { defaultConfig, mirrorPath } from "@seqno/interop"
 import {
-  ALIASES_SQL,
-  compileQuery,
-  namesRead,
   parseDataviewQuery,
   parseLogseqQuery,
   QueryError,
-  readSet,
   translateAdvancedQuery,
 } from "@seqno/query"
 import type { Query } from "@seqno/query"
@@ -85,7 +80,6 @@ const pagesOf = (session: Session, ids: readonly PageId[]) =>
   })
 
 const isNumber = Schema.is(Schema.Number)
-const isString = Schema.is(Schema.String)
 
 const idsOfRows = (session: Session, table: "blocks" | "pages", rows: readonly Row[]) =>
   Effect.gen(function* () {
@@ -132,30 +126,11 @@ const watchQuery = (session: Session, text: string) =>
 
     const query = yield* Effect.mapError(Effect.fromResult(parseQuery(text)), invalid)
     const ctx = { today: journalDayOf(yield* Clock.currentTimeMillis) }
-    const compiled = yield* Effect.mapError(Effect.fromResult(compileQuery(query, ctx)), invalid)
-    const asked = yield* Effect.mapError(Effect.fromResult(namesRead(query, ctx)), invalid)
 
-    const names = new Map(
-      yield* Effect.forEach(asked, (name) =>
-        Effect.map(
-          Effect.mapError(session.index.query(ALIASES_SQL, [name]), invalid),
-          (rows) =>
-            [name, new Set(rows.flatMap(([alias]) => (isString(alias) ? [alias] : [])))] as const,
-        ),
-      ),
+    return session.index.watchQuery(query, ctx).pipe(
+      Stream.mapEffect((rows) => resultOf(session, query, rows)),
+      Stream.mapError(invalid),
     )
-
-    const reads = yield* Effect.mapError(
-      Effect.fromResult(readSet(query, ctx, (name) => names.get(name) ?? new Set([name]))),
-      invalid,
-    )
-
-    return session.index
-      .watch({ sql: compiled.sql, params: compiled.params, reads: reads.filter(isReadKey) })
-      .pipe(
-        Stream.mapEffect((rows) => resultOf(session, query, rows)),
-        Stream.mapError(invalid),
-      )
   })
 
 const ancestorsOf = (session: Session, ids: readonly BlockId[]) =>
@@ -426,7 +401,7 @@ const SessionsLive = Layer.effect(
               shared.users.has(client) ? show(client, View.Open({ graph, session })) : Effect.void,
             )
 
-            return { graph, skipped: first ? session.skipped : [] }
+            return { graph, skipped: yield* session.skipped(first) }
           }
 
           return { graph, skipped: [] }

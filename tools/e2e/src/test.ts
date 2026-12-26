@@ -1,6 +1,7 @@
 import { expect, test as base } from "@playwright/test"
-import type { Page } from "@playwright/test"
+import type { CDPSession, Page } from "@playwright/test"
 import { journalTitle } from "./journal.ts"
+import { watchWorkerErrors } from "./worker-errors.ts"
 
 export { expect } from "@playwright/test"
 
@@ -82,12 +83,25 @@ const seqno = (page: Page) => ({
 
 export const test = base.extend<{
   seqno: ReturnType<typeof seqno>
+  workers: { session: CDPSession; errors: string[] }
   hints: boolean
   onboarded: boolean
 }>({
   hints: [false, { option: true }],
   onboarded: [true, { option: true }],
-  page: async ({ page, hints, onboarded }, provide) => {
+  workers: async ({ browser }, provide) => {
+    const session = await browser.newBrowserCDPSession()
+    const errors: string[] = []
+
+    try {
+      await provide({ session, errors })
+    } finally {
+      await session.detach()
+    }
+
+    expect(errors, "uncaught errors in a SharedWorker").toEqual([])
+  },
+  page: async ({ page, hints, onboarded, workers }, provide) => {
     if (onboarded) {
       await page.addInitScript(() => {
         if (window.top !== window) {
@@ -112,6 +126,7 @@ export const test = base.extend<{
 
     const errors: string[] = []
     page.on("pageerror", (error) => errors.push(error.message))
+    await watchWorkerErrors(workers.session, page, workers.errors)
     await provide(page)
     expect(errors, "uncaught errors in the page").toEqual([])
   },

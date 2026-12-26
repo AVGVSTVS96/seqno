@@ -148,6 +148,7 @@ test("a block's reference count opens the blocks that reference it, open when zo
 
 test("hovering an image shows its actions, and the corner resizes it for good", async ({
   page,
+  seqno,
 }) => {
   await openShowcase(page, "/page/showcase")
   await scrollToText(page, "Plant the tree", 400)
@@ -167,9 +168,21 @@ test("hovering an image shows its actions, and the corner resizes it for good", 
 
   await page.mouse.move(corner.x, corner.y)
   await page.mouse.down()
-  await page.mouse.move(corner.x - 100, corner.y, { steps: 5 })
+  await page.mouse.move(corner.x - 100, corner.y - 40, { steps: 5 })
   await page.mouse.up()
   await expect(frame).toHaveCSS("width", "380px")
+  await expect(frame).toHaveCSS("height", "200px")
+  await seqno.saved()
+  await page.reload()
+  await scrollToText(page, "Plant the tree", 400)
+  const image = frame.getByRole("img", { name: "Greenhouse sketch" })
+  await expect(image).toHaveCSS("width", "380px")
+  await expect(image).toHaveCSS("height", "200px")
+  await image.click()
+  await expect(seqno.editor).toHaveText(
+    "![Greenhouse sketch](../assets/greenhouse-sketch.svg){:height 200, :width 380}",
+  )
+  await page.keyboard.press("Escape")
 
   const row = page
     .getByRole("main")

@@ -65,3 +65,10 @@ export const allPagesJournals = Atom.kvs({
   schema: Schema.Boolean,
   defaultValue: () => true,
 }).pipe(Atom.keepAlive)
+
+export const allPagesList = Atom.kvs({
+  runtime: settingsRuntime,
+  key: "seqno.allPages.list",
+  schema: Schema.Boolean,
+  defaultValue: () => false,
+}).pipe(Atom.keepAlive)

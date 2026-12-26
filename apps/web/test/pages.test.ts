@@ -7,6 +7,7 @@ import {
   listValues,
   outermost,
   pageRows,
+  pageTags,
   timestamp,
   trailOf,
   visibleProps,
@@ -150,6 +151,45 @@ describe("all pages", () => {
         journals: true,
       }).map((row) => row.page.title),
       ["Garden Plan"],
+    )
+  })
+
+  it("filters on exact page tags and backlink counts alongside search and journals", () => {
+    const pages = [
+      { ...garden, props: { tags: "Seeds, #[[Bed Plans]]" } },
+      { ...reading, props: { tags: "[[bed plans]], Seeds 2" } },
+      { ...today, props: { tags: "#Seeds" } },
+    ]
+
+    const tagged = pageRows(pages, [
+      { pageId: garden.id, backlinks: 3, created: 1000, updated: 9000 },
+      { pageId: reading.id, backlinks: 0, created: 1000, updated: 9000 },
+    ])
+
+    const options = {
+      sort: { column: "title", descending: false },
+      filter: "",
+      journals: false,
+    } as const
+
+    assert.deepStrictEqual(pageTags(pages), [
+      ["bed plans", "Bed Plans"],
+      ["seeds", "Seeds"],
+      ["seeds 2", "Seeds 2"],
+    ])
+    assert.deepStrictEqual(
+      visibleRows(tagged, { ...options, tag: "Seeds" }).map((row) => row.page.title),
+      ["Garden Plan"],
+    )
+    assert.deepStrictEqual(
+      visibleRows(tagged, { ...options, tag: "bed plans", backlinks: "without" }).map(
+        (row) => row.page.title,
+      ),
+      ["Reading List"],
+    )
+    assert.deepStrictEqual(
+      visibleRows(tagged, { ...options, tag: "BED PLANS", backlinks: "with", filter: "read" }),
+      [],
     )
   })
 

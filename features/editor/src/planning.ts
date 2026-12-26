@@ -1,6 +1,8 @@
 import { Prec, StateEffect, StateField } from "@codemirror/state"
 import { keymap, showTooltip } from "@codemirror/view"
 import type { EditorView, Rect, TooltipView } from "@codemirror/view"
+import { analyzeBlock } from "@seqno/syntax"
+import type { Repeater } from "@seqno/syntax"
 import { planningDate } from "./dates.ts"
 import { minimalChange } from "./edits.ts"
 import { setPlanning } from "./format.ts"
@@ -11,11 +13,6 @@ export type Planning = "SCHEDULED" | "DEADLINE"
 export const repeatUnits = ["h", "d", "w", "m", "y"] as const
 
 export type RepeatUnit = (typeof repeatUnits)[number]
-
-export interface Repeater {
-  readonly count: number
-  readonly unit: RepeatUnit
-}
 
 export interface Planned {
   readonly date: Date
@@ -47,16 +44,24 @@ export const stampOf = ({ date, time, repeater }: Planned) =>
   [
     planningDate(date),
     ...(time === null ? [] : [time]),
-    ...(repeater === null ? [] : [`.+${repeater.count}${repeater.unit}`]),
+    ...(repeater === null ? [] : [`${repeater.kind}${repeater.amount}${repeater.unit}`]),
   ].join(" ")
 
-const planned = /^(\d{4})-(\d{2})-(\d{2})/u
+export const planned = (text: string, kind: Planning): Planned | null => {
+  const block = analyzeBlock(text)
+  const stamp = kind === "SCHEDULED" ? block.scheduled : block.deadline
 
-export const plannedDate = (text: string, kind: Planning): Date | null => {
-  const stamp = new RegExp(`${kind}: <([^>\\n]*)>`, "u").exec(text)?.[1]
-  const [, year, month, day] = planned.exec(stamp ?? "") ?? []
+  if (stamp === null) {
+    return null
+  }
 
-  return year === undefined ? null : new Date(Number(year), Number(month) - 1, Number(day))
+  const { day, time, repeater } = stamp
+
+  return {
+    date: new Date(Math.floor(day / 10_000), (Math.floor(day / 100) % 100) - 1, day % 100),
+    time,
+    repeater,
+  }
 }
 
 export const submitDate = (view: EditorView, kind: Planning, chosen: Planned) => {
@@ -73,7 +78,6 @@ export const submitDate = (view: EditorView, kind: Planning, chosen: Planned) =>
     effects: closeDatePicker.of(null),
     userEvent: "input.complete",
   })
-  view.focus()
 }
 
 export interface DatePickerFrame {

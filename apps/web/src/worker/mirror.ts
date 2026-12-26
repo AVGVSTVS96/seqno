@@ -186,6 +186,23 @@ const stubOf = (path: string) => {
   return `${path.slice(0, slash + 1)}.${path.slice(slash + 1)}.icloud`
 }
 
+export const fileStat =
+  (open: OpenFile) =>
+  (path: string): Effect.Effect<Stat> =>
+    open(path).pipe(
+      Effect.map((file): Stat => ({ _tag: "Present", file })),
+      Effect.catchTag("FileUnavailable", (unavailable) =>
+        unavailable.reason === "not-downloaded"
+          ? Effect.succeed<Stat>({ _tag: "Placeholder" })
+          : Effect.map(Effect.option(open(stubOf(path))), (stub): Stat =>
+              Option.isSome(stub) ? { _tag: "Placeholder" } : { _tag: "Missing" },
+            ),
+      ),
+      Effect.catchTag("StorageFailed", (error) =>
+        Effect.succeed<Stat>({ _tag: "Failed", reason: error.reason }),
+      ),
+    )
+
 const readText = (file: File) =>
   Effect.tryPromise({ try: async () => await file.text(), catch: (cause) => cause }).pipe(
     Effect.map((text) => Option.some(text)),
@@ -271,20 +288,7 @@ export const openMirror = (deps: MirrorDeps) =>
       )
     }
 
-    const stat = (path: string): Effect.Effect<Stat> =>
-      deps.file(path).pipe(
-        Effect.map((file): Stat => ({ _tag: "Present", file })),
-        Effect.catchTag("FileUnavailable", (unavailable) =>
-          unavailable.reason === "not-downloaded"
-            ? Effect.succeed<Stat>({ _tag: "Placeholder" })
-            : Effect.map(Effect.option(deps.file(stubOf(path))), (stub): Stat =>
-                Option.isSome(stub) ? { _tag: "Placeholder" } : { _tag: "Missing" },
-              ),
-        ),
-        Effect.catchTag("StorageFailed", (error) =>
-          Effect.succeed<Stat>({ _tag: "Failed", reason: error.reason }),
-        ),
-      )
+    const stat = fileStat(deps.file)
 
     const quiet = (path: string, file: File) =>
       Effect.map(Clock.currentTimeMillis, (now) => {

@@ -16,7 +16,7 @@ The Loro CRDT graph that is the source of truth for pages and blocks: on the cor
 | `journalPageId(day)`                                 | The page id of a day's journal in the tree-per-page layout: `0000YYYY-MMDD-7000-8000-000000000000`, so every device's "today" is one page and one tree.           |
 | `journalsByDay(pages)`                               | Gives each day's first journal among `pages` its `journalPageId`, the converter's rule, for pages on their way into the tree-per-page layout.                     |
 
-- Events come only from Loro's change feed, so local edits, undo, redo, loads and merged remote ops all produce the same `GraphEvent`s.
+- Local edits, undo, redo, loads and merged remote ops produce `GraphEvent`s from Loro's change feed. The first import into a picked folder reads the committed pages directly, as a restore does, so Loro can skip building a diff for the entire graph.
 - `flush(write)` exports this peer's ops since the last save and moves its mark only if `write` succeeds.
 - `restore(updates)` imports into an empty graph without events (merging same-named pages) and returns the version the import reached, before that merge; `everything` streams the whole state as events, one batch per page, to fill an index from. On a graph that already holds ops, `restore` merges. A restore that imports nothing leaves the graph as it was.
 - `changedSince(version)` names the pages touched since `version` (by Loro's `findIdSpansBetween` and `getChangedContainersIn`, plus the targets of tree moves) and the blocks among them, whose earlier pages only an index knows. It is `None` when the graph doesn't hold `version`.

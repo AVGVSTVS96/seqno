@@ -1,7 +1,7 @@
 export const embedded =
   window.parent !== window && new URLSearchParams(location.search).has("embed")
 
-export const canPickFolders = "showDirectoryPicker" in window && !embedded
+export const canPickFolders = !embedded
 
 export const toParent = (type: "ready" | "escape") => {
   window.parent.postMessage({ type: `seqno:${type}` }, location.origin)

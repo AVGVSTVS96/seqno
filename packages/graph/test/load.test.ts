@@ -6,6 +6,8 @@ import { openGraph } from "./support.ts"
 const pageId = Schema.decodeUnknownSync(PageId)("01920000-0000-7000-8000-000000000001")
 const parent = Schema.decodeUnknownSync(BlockId)("01920000-0000-7000-8000-0000000000a1")
 const child = Schema.decodeUnknownSync(BlockId)("01920000-0000-7000-8000-0000000000a2")
+const ideas = Schema.decodeUnknownSync(PageId)("01920000-0000-7000-8000-000000000002")
+const idea = Schema.decodeUnknownSync(BlockId)("01920000-0000-7000-8000-0000000000a3")
 
 const imported = {
   page: {
@@ -18,6 +20,13 @@ const imported = {
   blocks: [
     { id: parent, pageId, parentId: null, text: "plan", collapsed: true, props: { status: "on" } },
     { id: child, pageId, parentId: parent, text: "see [[Ideas]]", collapsed: false, props: {} },
+  ],
+}
+
+const second = {
+  page: { id: ideas, name: "ideas", title: "Ideas", journalDay: null, props: {} },
+  blocks: [
+    { id: idea, pageId: ideas, parentId: null, text: "new idea", collapsed: false, props: {} },
   ],
 }
 
@@ -38,14 +47,58 @@ describe("load", () => {
   )
 
   it.effect(
+    "a fresh import reports all its blocks and a later import reports only what it adds",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const graph = yield* openGraph("1")
+          const first = yield* graph.seed([imported])
+          const more = yield* graph.seed([second])
+          assert.deepStrictEqual(
+            first.events.flatMap((event) => (event._tag === "BlockUpserted" ? [event.block] : [])),
+            imported.blocks,
+          )
+          assert.deepStrictEqual(
+            more.events.flatMap((event) => (event._tag === "BlockUpserted" ? [event.block] : [])),
+            second.blocks,
+          )
+          assert.deepStrictEqual(more.update, Option.none())
+        }),
+      ),
+  )
+
+  it.effect(
+    "a fresh import reports both outlines under the surviving page when titles collide",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const graph = yield* openGraph("1")
+          const duplicate = { ...second, page: { ...imported.page, id: ideas } }
+          const { events } = yield* graph.seed([imported, duplicate])
+          assert.deepStrictEqual(yield* graph.pages, [imported.page])
+          assert.deepStrictEqual(
+            events
+              .flatMap((event) =>
+                event._tag === "BlockUpserted" && event.block.pageId === pageId
+                  ? [event.block.text]
+                  : [],
+              )
+              .toSorted(),
+            ["new idea", "plan", "see [[Ideas]]"],
+          )
+        }),
+      ),
+  )
+
+  it.effect(
     "seeding the same pages on two devices writes the same ops, so merging adds nothing",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const left = yield* openGraph("1")
           const right = yield* openGraph("2")
-          const fromLeft = yield* left.seed([imported])
-          const fromRight = yield* right.seed([imported])
+          const fromLeft = yield* left.seed([imported, second])
+          const fromRight = yield* right.seed([imported, second])
 
           if (Option.isNone(fromLeft.update) || Option.isNone(fromRight.update)) {
             return assert.fail("an empty graph seeds under its own writer")
@@ -53,8 +106,15 @@ describe("load", () => {
 
           assert.deepStrictEqual(fromLeft.update.value.bytes, fromRight.update.value.bytes)
           assert.notStrictEqual(fromLeft.update.value.peer, "1")
+          const reopened = yield* openGraph("3", { updates: [fromLeft.update.value.bytes] })
+          assert.deepStrictEqual(yield* reopened.roots, [
+            { peer: fromLeft.update.value.peer, imported: true },
+          ])
+          assert.deepStrictEqual(yield* reopened.page(pageId), imported)
+          assert.deepStrictEqual(yield* reopened.page(ideas), second)
           assert.deepStrictEqual(yield* left.merge([fromRight.update.value.bytes]), [])
           assert.deepStrictEqual(yield* left.page(pageId), imported)
+          assert.deepStrictEqual(yield* left.page(ideas), second)
           assert.deepStrictEqual(yield* left.flush(() => Effect.void), Option.none())
           yield* left.dispatch({
             _tag: "EditText",

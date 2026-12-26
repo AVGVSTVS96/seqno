@@ -257,3 +257,25 @@ button:focus-visible {
   outline: none;
   box-shadow: var(--ring);
 }
+
+#unsupported {
+  max-width: 28rem;
+  margin: 20vh auto 0;
+  padding: var(--space-6);
+}
+
+#unsupported h1 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--text-h2);
+  line-height: var(--leading-h2);
+  font-weight: var(--weight-semibold);
+}
+
+#unsupported p {
+  margin: 0;
+}
+
+#unsupported a {
+  color: var(--fg-link);
+  text-underline-offset: 0.15em;
+}

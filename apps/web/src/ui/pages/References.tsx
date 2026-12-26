@@ -1,15 +1,17 @@
 import { logseq } from "@seqno/dom"
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { IconCaretRightFilled } from "@tabler/icons-react"
-import { AsyncResult } from "effect/reactivity"
+import { IconCaretRightFilled, IconFilter, IconFilterFilled } from "@tabler/icons-react"
+import { AsyncResult, Atom } from "effect/reactivity"
 import { Fragment, useId, useState } from "react"
 import type { ReactNode } from "react"
+import { normalizePageName } from "@seqno/domain"
 import type { Block, BlockId, Page, PageId } from "@seqno/domain"
 import { clickOnEnter, Outliner, pageTreeAtom } from "@seqno/outliner"
 import type { Reference } from "@seqno/rpc"
-import { allPages, assetResolver } from "../../atoms.ts"
+import { allPages, assetResolver, dispatch } from "../../atoms.ts"
 import { EditorSlot } from "../EditorSlot.tsx"
 import { blockMenu } from "../shell/BlockMenu.tsx"
+import { IconButton } from "../shell/IconButton.tsx"
 import { vimMode } from "../shell/state.ts"
 import { linkedReferences, nameReferences, unlinkedReferences } from "./atoms.ts"
 import { markMentions, wordsOf } from "./mentions.ts"
@@ -17,6 +19,9 @@ import { crumbLabel, groupByPage, listValues, outermost, trailOf } from "./model
 import type { ReferenceGroup } from "./model.ts"
 import { useNavigateTo } from "./navigation.ts"
 import { PageLink } from "./PageLink.tsx"
+import { filterReferences, readFilters, referencePaths, writeFilters } from "./reference-filters.ts"
+import type { ReferenceFilters } from "./reference-filters.ts"
+import { FilterDialog } from "./ReferenceFilters.tsx"
 
 const Fold = ({ open, onToggle }: { readonly open: boolean; readonly onToggle: () => void }) => (
   <button
@@ -155,13 +160,15 @@ const Section = ({
   count,
   initiallyOpen,
   mentions,
+  controls,
   children,
 }: {
   readonly kind: "linked" | "unlinked"
   readonly label: string
-  readonly count: number | null
+  readonly count: number | string | null
   readonly initiallyOpen: boolean
   readonly mentions?: readonly string[]
+  readonly controls?: ReactNode
   readonly children: ReactNode
 }) => {
   const [open, setOpen] = useState(initiallyOpen)
@@ -185,6 +192,7 @@ const Section = ({
             {count === null ? null : <span className="seqno-references-count">{count}</span>}
           </button>
         </h2>
+        {controls}
       </div>
       {open ? <div {...logseq("seqno-references-body")}>{children}</div> : null}
     </section>
@@ -193,21 +201,105 @@ const Section = ({
 
 const none: readonly Reference[] = []
 
-const Linked = ({ references }: { readonly references: readonly Reference[] }) =>
-  references.length === 0 ? null : (
-    <Section kind="linked" label="Linked references" count={references.length} initiallyOpen>
-      <Groups references={references} />
-    </Section>
+const pathsOf = Atom.family((references: readonly Reference[]) =>
+  Atom.make(
+    (get) =>
+      new Map(
+        groupByPage(references).flatMap(({ pageId, blockIds }) =>
+          AsyncResult.getOrElse(
+            AsyncResult.map(get(pageTreeAtom(pageId)), (tree) => referencePaths(tree, blockIds)),
+            () => [],
+          ),
+        ),
+      ),
+  ),
+)
+
+const Linked = ({
+  references,
+  name,
+  page,
+}: {
+  readonly references: readonly Reference[]
+  readonly name: string
+  readonly page?: Page
+}) => {
+  const [open, setOpen] = useState(false)
+  const [temporary, setTemporary] = useState<ReferenceFilters>(new Map())
+  const run = useAtomSet(dispatch)
+  const filters = page === undefined ? temporary : readFilters(page.props["filters"])
+  const active = filters.size > 0
+  const paths = useAtomValue(pathsOf(open || active ? references : none))
+  const visible = filterReferences(references, paths, filters)
+
+  const change = (next: ReferenceFilters) => {
+    if (page === undefined) {
+      setTemporary(next)
+    } else {
+      run({
+        _tag: "SetProperty",
+        target: { _tag: "PageTarget", pageId: page.id },
+        key: "filters",
+        value: writeFilters(next),
+      })
+    }
+  }
+
+  return references.length === 0 && !active ? null : (
+    <>
+      <Section
+        kind="linked"
+        label="Linked references"
+        count={active ? `${visible.length} of ${references.length}` : references.length}
+        initiallyOpen
+        controls={
+          <IconButton
+            label="Filter linked references"
+            tooltip={{ label: "Filter linked references" }}
+            className="seqno-reference-filter-button"
+            aria-haspopup="dialog"
+            icon={active ? <IconFilterFilled size={16} /> : <IconFilter size={16} />}
+            onClick={() => {
+              setOpen(true)
+            }}
+          />
+        }
+      >
+        <Groups references={visible} />
+      </Section>
+      {open ? (
+        <FilterDialog
+          references={visible}
+          paths={paths}
+          filters={filters}
+          omit={[name, ...listValues(page?.props["alias"] ?? "").map(normalizePageName)]}
+          onChange={change}
+          onClose={() => {
+            setOpen(false)
+          }}
+        />
+      ) : null}
+    </>
   )
+}
 
 const LinkedReferences = ({ page }: { readonly page: Page }) => (
-  <Linked references={AsyncResult.getOrElse(useAtomValue(linkedReferences(page.id)), () => none)} />
+  <Linked
+    key={page.id}
+    name={page.name}
+    page={page}
+    references={AsyncResult.getOrElse(useAtomValue(linkedReferences(page.id)), () => none)}
+  />
 )
 
 export const NameReferences = ({ name }: { readonly name: string }) => (
   <div className="seqno-page-references">
     <div>
-      <Linked references={AsyncResult.getOrElse(useAtomValue(nameReferences(name)), () => none)} />
+      <Linked
+        key={name}
+        name={name}
+        references={AsyncResult.getOrElse(useAtomValue(nameReferences(name)), () => none)}
+      />
     </div>
     <div />
   </div>

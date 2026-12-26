@@ -68,7 +68,7 @@ export const newPeerId = Effect.map(
 export const SEED_FORMAT = "seqno-seed-1"
 
 export const seedTime = (pages: readonly PageTree[]) => {
-  const day = Math.max(0, ...pages.map(({ page }) => page.journalDay ?? 0))
+  const day = pages.reduce((latest, { page }) => Math.max(latest, page.journalDay ?? 0), 0)
 
   return Math.max(
     0,
@@ -313,12 +313,14 @@ const make = (source: GraphSource) =>
       }
     })
 
+    const publish = (events: readonly GraphEvent[]) =>
+      Effect.as(PubSub.publishAll(pubsub, events), events)
+
     const drain = Effect.suspend(() => {
       const taken = pending
       pending = emptyPending()
-      const events = translate(tree, taken, registry)
 
-      return Effect.as(PubSub.publishAll(pubsub, events), events)
+      return publish(translate(tree, taken, registry))
     })
 
     const indexPage = (
@@ -520,6 +522,15 @@ const make = (source: GraphSource) =>
 
     const versionNow = () => new Map(doc.oplogVersion().toJSON())
 
+    const registerRestored = () => {
+      if (repairAll(tree, listed)) {
+        doc.commit({ origin: REPAIRED })
+      }
+
+      pending = emptyPending()
+      registerPages()
+    }
+
     const restore = (updates: readonly Uint8Array[]) =>
       serial(
         Effect.suspend(() => {
@@ -542,12 +553,7 @@ const make = (source: GraphSource) =>
                   doc.commit({ origin: REPAIRED })
                 })
 
-                if (repairAll(tree, listed)) {
-                  doc.commit({ origin: REPAIRED })
-                }
-
-                pending = emptyPending()
-                registerPages()
+                registerRestored()
 
                 return reached
               }),
@@ -589,26 +595,22 @@ const make = (source: GraphSource) =>
     ).pipe(Stream.mapEffect(eventsOf))
 
     const place = (loaded: readonly PageTree[], at: number, message?: string) => {
-      listen()
       loaded.forEach((one) => {
         loadPage(tree, one, at)
       })
       doc.commit(message === undefined ? { origin: LOADED } : { origin: LOADED, message })
     }
 
-    const settled = Effect.andThen(repair, drain)
+    const append = (loaded: readonly PageTree[], at: number) =>
+      Effect.suspend(() => {
+        listen()
+        place(loaded, at)
+
+        return Effect.andThen(repair, drain)
+      })
 
     const load = (loaded: readonly PageTree[]) =>
-      serial(
-        Effect.flatMap(Clock.currentTimeMillis, (now) =>
-          Effect.andThen(
-            Effect.sync(() => {
-              place(loaded, now)
-            }),
-            settled,
-          ),
-        ),
-      )
+      serial(Effect.flatMap(Clock.currentTimeMillis, (now) => append(loaded, now)))
 
     const seed = (seeded: readonly PageTree[]) =>
       Effect.gen(function* () {
@@ -626,9 +628,7 @@ const make = (source: GraphSource) =>
         return yield* serial(
           Effect.gen(function* () {
             if (doc.oplogVersion().length() > 0) {
-              place(seeded, now)
-
-              return { events: yield* settled, update: Option.none() }
+              return { events: yield* append(seeded, now), update: Option.none() }
             }
 
             const update = yield* Effect.sync((): LocalUpdate => {
@@ -644,8 +644,11 @@ const make = (source: GraphSource) =>
               }
             })
 
+            listen()
+            registerRestored()
+
             return {
-              events: yield* settled,
+              events: yield* publish([...registry.pages.keys()].flatMap(pageEvents)),
               update: Option.liftPredicate(update, (written) => written.end > 0),
             }
           }),

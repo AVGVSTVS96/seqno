@@ -12,7 +12,7 @@ import {
 import { Cause } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { Block, BlockId, Page, PageId } from "@seqno/domain"
-import type { QueryResult } from "@seqno/rpc"
+import type { PageTree, QueryResult } from "@seqno/rpc"
 import { plainText } from "@seqno/syntax"
 import { pageTreeAtom, queryAtom } from "./core.ts"
 import { Inlines } from "./Inline.tsx"
@@ -180,6 +180,21 @@ const Crumbs = ({ trail }: { readonly trail: readonly Block[] }) => {
   )
 }
 
+const indexed = new WeakMap<PageTree, ReadonlyMap<BlockId, Block>>()
+
+const blocksOf = (tree: PageTree) => {
+  const found = indexed.get(tree)
+
+  if (found !== undefined) {
+    return found
+  }
+
+  const blocks = new Map(tree.blocks.map((block) => [block.id, block]))
+  indexed.set(tree, blocks)
+
+  return blocks
+}
+
 const PageGroup = ({
   pageId,
   blocks,
@@ -197,10 +212,11 @@ const PageGroup = ({
   }
 
   const chosen = new Set(blocks.map((block) => block.id))
-  const byId = new Map(tree.blocks.map((found) => [found.id, found]))
+  const byId = blocksOf(tree)
   const siblings = new Map<string, { trail: readonly Block[]; blocks: Block[] }>()
 
-  for (const block of blocks) {
+  for (const result of blocks) {
+    const block = byId.get(result.id) ?? result
     const trail = trailOf(byId, block)
 
     if (trail.some((parent) => chosen.has(parent.id))) {
@@ -244,10 +260,19 @@ const PageGroup = ({
   )
 }
 
-const PageCell = ({ pageId }: { readonly pageId: PageId }) => {
-  const tree = AsyncResult.getOrElse(useAtomValue(pageTreeAtom(pageId)), () => null)
+const BlockRow = ({ block }: { readonly block: Block }) => {
+  const dialect = use(PageDialects)(block.pageId)
+  const tree = AsyncResult.getOrElse(useAtomValue(pageTreeAtom(block.pageId)), () => null)
+  const current = tree === null ? block : (blocksOf(tree).get(block.id) ?? block)
 
-  return tree === null ? null : <PageName page={tree.page} />
+  return (
+    <tr>
+      <td>
+        <Inlines nodes={contentOf(current.text, dialect).title ?? []} />
+      </td>
+      <td>{tree === null ? null : <PageName page={tree.page} />}</td>
+    </tr>
+  )
 }
 
 const Table = ({
@@ -296,8 +321,6 @@ const countOf = (result: QueryResult) =>
   result._tag === "BlockRows" ? result.blocks.length : result.pages.length
 
 const Results = ({ result, table }: { readonly result: QueryResult; readonly table: boolean }) => {
-  const dialectOf = use(PageDialects)
-
   if (countOf(result) === 0) {
     return <div className="seqno-query-empty">No matched result</div>
   }
@@ -319,14 +342,7 @@ const Results = ({ result, table }: { readonly result: QueryResult; readonly tab
   return table ? (
     <Table head={["block", "page"]}>
       {result.blocks.map((block) => (
-        <tr key={block.id}>
-          <td>
-            <Inlines nodes={contentOf(block.text, dialectOf(block.pageId)).title ?? []} />
-          </td>
-          <td>
-            <PageCell pageId={block.pageId} />
-          </td>
-        </tr>
+        <BlockRow key={block.id} block={block} />
       ))}
     </Table>
   ) : (

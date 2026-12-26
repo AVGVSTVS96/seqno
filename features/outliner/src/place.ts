@@ -31,13 +31,15 @@ const rows = (scroller: Element, key?: string) =>
       : `[role=treeitem][data-block-id="${key}"]`,
   )
 
-export const placeOf = (scroller: Element): Place => {
-  const row = [...rows(scroller)].find((shown) => {
+export const readingRow = (scroller: Element) =>
+  [...rows(scroller)].find((shown) => {
     const top = fromTop(shown, scroller)
 
     return top >= 0 && top < scroller.clientHeight
   })
 
+export const placeOf = (scroller: Element): Place => {
+  const row = readingRow(scroller)
   const key = row?.dataset["blockId"]
   const offset = scroller.scrollTop
 

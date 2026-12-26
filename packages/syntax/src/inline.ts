@@ -44,6 +44,7 @@ export type Inline =
       readonly alt: string
       readonly url: string
       readonly width: number | null
+      readonly height: number | null
       readonly size: Span | null
       readonly span: Span
     }
@@ -119,10 +120,7 @@ const orgLinkAt = (source: string, at: number, base: number): Token | null => {
   }
 
   if (LOCAL_ASSET.test(raw)) {
-    return {
-      node: { _tag: "Image", alt: labelText ?? "", url: raw, width: null, size: null, span },
-      end,
-    }
+    return imageToken(source, end, span, labelText ?? "", raw)
   }
 
   if (protocol !== null) {
@@ -244,6 +242,26 @@ const parenEnd = (source: string, from: number): number => {
 interface Token {
   readonly node: Inline
   readonly end: number
+}
+
+const imageToken = (source: string, end: number, span: Span, alt: string, url: string): Token => {
+  const attrs = matchAt(IMAGE_SIZE_AT, source, end)?.[0] ?? ""
+  const width = /:width\s+(\d+(?:\.\d+)?)/u.exec(attrs)?.[1]
+  const height = /:height\s+(\d+(?:\.\d+)?)/u.exec(attrs)?.[1]
+  const to = span.to + attrs.length
+
+  return {
+    node: {
+      _tag: "Image",
+      alt,
+      url,
+      width: width === undefined ? null : Number(width),
+      height: height === undefined ? null : Number(height),
+      size: attrs === "" ? null : { from: span.to, to },
+      span: { from: span.from, to },
+    },
+    end: end + attrs.length,
+  }
 }
 
 const targetOf = (raw: string): LinkTarget => {
@@ -400,21 +418,7 @@ const atomAt = (
         return null
       }
 
-      const attrs = matchAt(IMAGE_SIZE_AT, source, end)
-      const sized = attrs === null ? end : end + attrs[0].length
-      const width = Number(/:width\s+(\d+(?:\.\d+)?)/u.exec(attrs?.[0] ?? "")?.[1] ?? Number.NaN)
-
-      return {
-        node: {
-          _tag: "Image",
-          alt: label,
-          url: target.url,
-          width: Number.isNaN(width) ? null : width,
-          size: attrs === null ? null : { from: base + end, to: base + sized },
-          span: span(sized),
-        },
-        end: sized,
-      }
+      return imageToken(source, end, span(end), label, target.url)
     }
 
     return {

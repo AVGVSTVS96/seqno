@@ -5,7 +5,7 @@ import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import type { Root } from "react-dom/client"
 import { BlockEditor, createHandoff } from "@seqno/editor"
-import { blockOf, page, typeKeys } from "./mount.ts"
+import { blockOf, page, press, typeKeys } from "./mount.ts"
 
 const roots: Root[] = []
 
@@ -20,6 +20,7 @@ afterEach(() => {
 })
 
 const render = (text: string) => {
+  const actions: string[] = []
   const container = document.createElement("div")
   document.body.append(container)
   const root = createRoot(container)
@@ -35,7 +36,9 @@ const render = (text: string) => {
         host: {
           dispatch: () => {},
           dispatchAll: async () => await Promise.resolve(true),
-          act: () => {},
+          act: (action) => {
+            actions.push(action._tag)
+          },
           searchPages: () => Effect.succeed([page("Garden Plan")]),
           searchBlocks: () => Effect.succeed([]),
           saveAssets: async () => await Promise.resolve([]),
@@ -53,7 +56,7 @@ const render = (text: string) => {
     throw new Error("no editor mounted")
   }
 
-  return { container, root, view }
+  return { container, root, view, actions }
 }
 
 const options = () =>
@@ -62,7 +65,86 @@ const options = () =>
     option.getAttribute("aria-selected"),
   ])
 
+const pressFocused = (key: string, shiftKey = false) => {
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }),
+    )
+  })
+}
+
+const addTime = () => document.querySelector<HTMLButtonElement>("[role=dialog] .sq-date-add")
+
+const focusedDate = () => [
+  document.querySelector("[role=grid]")?.getAttribute("aria-label"),
+  document.activeElement?.textContent,
+  document.activeElement?.getAttribute("aria-selected"),
+]
+
 describe(BlockEditor, () => {
+  it("keeps the chosen date focused across month, week and year boundaries", () => {
+    const { view, actions } = render("water\nSCHEDULED: <2024-01-31 Wed 08:30 ++2w>")
+    act(() => {
+      typeKeys(view, " /scheduled")
+      press(view, "Enter")
+    })
+
+    assert.deepStrictEqual(focusedDate(), ["January 2024", "31", "true"])
+    pressFocused("PageDown")
+    assert.deepStrictEqual(focusedDate(), ["February 2024", "29", "true"])
+    pressFocused("ArrowRight")
+    assert.deepStrictEqual(focusedDate(), ["March 2024", "1", "true"])
+    pressFocused("Home")
+    assert.deepStrictEqual(focusedDate(), ["February 2024", "25", "true"])
+    pressFocused("End")
+    assert.deepStrictEqual(focusedDate(), ["March 2024", "2", "true"])
+    pressFocused("ArrowUp")
+    pressFocused("ArrowLeft")
+    pressFocused("ArrowDown")
+    pressFocused("PageUp", true)
+    assert.deepStrictEqual(focusedDate(), ["March 2023", "1", "true"])
+    pressFocused("Enter")
+    assert.strictEqual(view.state.doc.toString(), "water\nSCHEDULED: <2023-03-01 Wed 08:30 ++2w> ")
+    assert.isNull(document.querySelector("[role=dialog]"))
+    assert.deepStrictEqual(actions, ["Exit"])
+  })
+
+  it("cancels the calendar without changing the deadline or leaving the editor", () => {
+    const { view, actions } = render("water\nDEADLINE: <2024-01-31 Wed>")
+    act(() => {
+      typeKeys(view, " /deadline")
+      press(view, "Enter")
+    })
+    pressFocused("PageDown")
+    pressFocused("Escape")
+    assert.strictEqual(document.activeElement, view.contentDOM)
+    assert.strictEqual(view.state.doc.toString(), "water\nDEADLINE: <2024-01-31 Wed> ")
+    assert.isNull(document.querySelector("[role=dialog]"))
+    assert.deepStrictEqual(actions, [])
+  })
+
+  it("keeps keyboard focus in the calendar when the time controls change", () => {
+    const { view } = render("water")
+    act(() => {
+      typeKeys(view, " /scheduled")
+      press(view, "Enter")
+    })
+
+    act(() => {
+      addTime()?.focus()
+      addTime()?.click()
+    })
+    assert.strictEqual(document.activeElement?.getAttribute("aria-label"), "Time")
+    act(() => {
+      const remove = document.querySelector<HTMLButtonElement>('[aria-label="Remove time"]')
+      remove?.focus()
+      remove?.click()
+    })
+    assert.strictEqual(document.activeElement, addTime())
+    pressFocused("Escape")
+    assert.strictEqual(document.activeElement, view.contentDOM)
+  })
+
   it("mounts one focused editor on the block and removes it on unmount", () => {
     const { container, root } = render("edit **me**")
     const content = container.querySelector(".cm-content")

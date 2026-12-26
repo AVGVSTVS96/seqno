@@ -97,7 +97,8 @@ const startsOf = (info: PluginInfo) =>
     url === null ? [] : [bare(local(url))],
   )
 
-const canKeep = () => typeof caches !== "undefined"
+const canKeep = () =>
+  typeof caches !== "undefined" && (location.protocol === "https:" || location.protocol === "http:")
 
 export const keepCopy = async (info: PluginInfo) => {
   if (!canKeep()) {

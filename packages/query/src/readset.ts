@@ -34,7 +34,10 @@ export const namesOf = (q: Query, ctx: QueryContext): string[] => {
 
   if (q.where) {
     walk(q.where, (f) => {
-      const eq = equalities(f)
+      const eq =
+        f._tag === "Compare" && f.op === "!="
+          ? { field: f.field, values: [f.value] }
+          : equalities(f)
 
       if (eq === null) {
         return

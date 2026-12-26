@@ -2,6 +2,8 @@
 
 The UI-side editor for the one block being edited: a CodeMirror 6 view in the block's own box, with Logseq's keys, auto-pairs, `[[` `((` `#` `/` popups and a date picker.
 
+`[[` lists matching pages and blocks. Choosing a block replaces the brackets with a `((block-id))` reference. Shift+Enter opens the selected page or block in the sidebar and keeps the search open.
+
 ## What's inside
 
 | Export                                          | What it does                                                                                                                         |
@@ -29,4 +31,3 @@ pnpm test --project @seqno/editor
 
 - Edit offsets are relative to the editor's text and the core doesn't rebase them, so a remote edit landing mid-typing can misplace a few characters until the next update.
 - If the core rejects a split, keys typed after Enter stay held until the next click.
-- `[[` lists pages only; Logseq 2.x also lists matching blocks.

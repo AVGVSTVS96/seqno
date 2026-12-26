@@ -259,6 +259,34 @@ test("a fast fling through the developer graph's journals lands on days wherever
   expect(await flingTo(page, stops, ".seqno-journal")).toEqual(landedWell(stops))
 })
 
+test("a new linked reference above the journal being read leaves its first block in place", async ({
+  page,
+}) => {
+  const folder = await mkdtemp(join(tmpdir(), "seqno-journal-refs-"))
+  await mkdir(join(folder, "journals"))
+  await writeFile(join(folder, "journals", "2025_01_03.md"), "- an entry\n".repeat(16))
+  await writeFile(join(folder, "journals", "2025_01_02.md"), "- reading here\n")
+  await writeFile(join(folder, "journals", "2025_01_01.md"), "- add a reference\n")
+  await seedOpfs(page, folder, ["graphs", "demo"])
+  await rm(folder, { recursive: true })
+  await openDemo(page)
+  const other = await page.context().newPage()
+  await other.goto("/page/jan%201st%2C%202025")
+  await other.getByText("add a reference", { exact: true }).click()
+  await other.keyboard.press("End")
+  await scrollToText(page, "reading here", 175)
+  const row = page.getByRole("treeitem").filter({ hasText: "reading here" })
+  await expect(row).toBeInViewport()
+  const top = async () => await row.evaluate((element) => element.getBoundingClientRect().top)
+  const before = await top()
+  await other.keyboard.insertText(" [[Jan 3rd, 2025]]")
+  await other.keyboard.press("Escape")
+  await expect(page.getByRole("region", { name: /^Linked references/u })).toContainText(
+    "add a reference",
+  )
+  expect(await top()).toBe(before)
+})
+
 const openLongDay = async (page: Page) => {
   const folder = await mkdtemp(join(tmpdir(), "seqno-long-day-"))
   await mkdir(join(folder, "journals"))

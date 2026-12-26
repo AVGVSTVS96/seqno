@@ -1,11 +1,12 @@
 import { logseq } from "@seqno/dom"
+import type { Repeater } from "@seqno/syntax"
 import { IconChevronDown, IconX } from "@tabler/icons-react"
 import { useState } from "react"
 import type { KeyboardEvent } from "react"
 import { createPortal } from "react-dom"
-import { clockTime, shiftDays } from "./dates.ts"
-import { closeDatePicker, plannedDate, repeatUnits, submitDate } from "./planning.ts"
-import type { DatePickerFrame, Repeater, RepeatUnit } from "./planning.ts"
+import { clockTime, shiftDays, shiftMonths } from "./dates.ts"
+import { closeDatePicker, planned, repeatUnits, submitDate } from "./planning.ts"
+import type { DatePickerFrame, RepeatUnit } from "./planning.ts"
 
 const weekdays = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const
 
@@ -26,9 +27,51 @@ export const monthGrid = (month: Date): ReadonlyArray<readonly Date[]> => {
 const monthTitle = (month: Date) =>
   month.toLocaleString("en-US", { month: "long", year: "numeric" })
 
-const keepFocus = (event: { readonly target: EventTarget; preventDefault: () => void }) => {
-  if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) {
-    event.preventDefault()
+const focus = (element: HTMLElement | null) => element?.focus({ preventScroll: true })
+
+const focusReplacement = (element: HTMLElement | null) => {
+  if (element !== null && element.ownerDocument.activeElement === element.ownerDocument.body) {
+    focus(element)
+  }
+}
+
+const moveDay = (day: Date, key: string, shift: boolean) => {
+  switch (key) {
+    case "ArrowLeft": {
+      return shiftDays(day, -1)
+    }
+
+    case "ArrowRight": {
+      return shiftDays(day, 1)
+    }
+
+    case "ArrowUp": {
+      return shiftDays(day, -7)
+    }
+
+    case "ArrowDown": {
+      return shiftDays(day, 7)
+    }
+
+    case "Home": {
+      return shiftDays(day, -day.getDay())
+    }
+
+    case "End": {
+      return shiftDays(day, 6 - day.getDay())
+    }
+
+    case "PageUp": {
+      return shiftMonths(day, shift ? -12 : -1)
+    }
+
+    case "PageDown": {
+      return shiftMonths(day, shift ? 12 : 1)
+    }
+
+    default: {
+      return null
+    }
   }
 }
 
@@ -40,17 +83,20 @@ const Remove = ({ label, onClick }: { readonly label: string; readonly onClick: 
   </button>
 )
 
-export const DatePicker = ({ frame }: { readonly frame: DatePickerFrame }) => {
+export const DatePicker = ({
+  frame,
+  onSubmit,
+}: {
+  readonly frame: DatePickerFrame
+  readonly onSubmit: () => void
+}) => {
   const { kind, view, dom } = frame
   const [now] = useState(() => new Date())
 
-  const [chosen, setChosen] = useState(
-    () => plannedDate(view.state.doc.toString(), kind) ?? new Date(now),
-  )
-
-  const [month, setMonth] = useState(() => new Date(chosen.getFullYear(), chosen.getMonth(), 1))
-  const [time, setTime] = useState<string | null>(null)
-  const [repeater, setRepeater] = useState<Repeater | null>(null)
+  const [initial] = useState(() => planned(view.state.doc.toString(), kind))
+  const [chosen, setChosen] = useState(initial?.date ?? now)
+  const [time, setTime] = useState(initial?.time ?? null)
+  const [repeater, setRepeater] = useState<Repeater | null>(initial?.repeater ?? null)
 
   const close = () => {
     view.dispatch({ effects: closeDatePicker.of(null) })
@@ -59,34 +105,42 @@ export const DatePicker = ({ frame }: { readonly frame: DatePickerFrame }) => {
 
   const submit = () => {
     submitDate(view, kind, { date: chosen, time, repeater })
-  }
-
-  const turn = (by: number) => {
-    setMonth(new Date(month.getFullYear(), month.getMonth() + by, 1))
+    onSubmit()
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    event.stopPropagation()
+
     if (event.key === "Escape") {
       event.preventDefault()
       close()
-    } else if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+    } else if (
+      (event.key === "Enter" && event.target instanceof HTMLInputElement) ||
+      ((event.key === "Enter" || event.key === " ") && event.target instanceof HTMLTableCellElement)
+    ) {
       event.preventDefault()
       submit()
+    } else if (event.target instanceof HTMLTableCellElement) {
+      const next = moveDay(chosen, event.key, event.shiftKey)
+
+      if (next !== null) {
+        event.preventDefault()
+        setChosen(next)
+      }
     }
   }
 
   return createPortal(
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the dialog handles Escape and Enter for all its controls and keeps the editor focused on mousedown
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the dialog handles Escape and Enter for all its controls
     <div
       {...logseq("sq-date")}
       role="dialog"
       aria-label={kind === "SCHEDULED" ? "Scheduled date" : "Deadline date"}
-      onMouseDown={keepFocus}
       onKeyDown={onKeyDown}
     >
       <div {...logseq("sq-date-calendar")}>
         {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- a date grid is a table with role grid: https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/examples/datepicker-dialog/ */}
-        <table role="grid" aria-label={monthTitle(month)}>
+        <table role="grid" aria-label={monthTitle(chosen)}>
           <thead>
             <tr>
               <th {...logseq("sq-date-turn-cell", "prev")}>
@@ -95,14 +149,14 @@ export const DatePicker = ({ frame }: { readonly frame: DatePickerFrame }) => {
                   className="sq-date-turn"
                   aria-label="Previous month"
                   onClick={() => {
-                    turn(-1)
+                    setChosen(shiftMonths(chosen, -1))
                   }}
                 >
                   {"<"}
                 </button>
               </th>
-              <th colSpan={5} {...logseq("sq-date-month")}>
-                {monthTitle(month)}
+              <th colSpan={5} aria-live="polite" {...logseq("sq-date-month")}>
+                {monthTitle(chosen)}
               </th>
               <th {...logseq("sq-date-turn-cell", "next")}>
                 <button
@@ -110,7 +164,7 @@ export const DatePicker = ({ frame }: { readonly frame: DatePickerFrame }) => {
                   className="sq-date-turn"
                   aria-label="Next month"
                   onClick={() => {
-                    turn(1)
+                    setChosen(shiftMonths(chosen, 1))
                   }}
                 >
                   {">"}
@@ -126,28 +180,29 @@ export const DatePicker = ({ frame }: { readonly frame: DatePickerFrame }) => {
             </tr>
           </thead>
           <tbody>
-            {monthGrid(month).map((week) => (
+            {monthGrid(chosen).map((week) => (
               <tr key={week[0]?.toDateString()}>
-                {week.map((day) => (
-                  <td
-                    key={day.toDateString()}
-                    aria-selected={sameDay(day, chosen)}
-                    data-off={day.getMonth() !== month.getMonth() || undefined}
-                    {...logseq("sq-date-day", {
-                      inMonth: day.getMonth() === month.getMonth(),
-                      chosen: sameDay(day, chosen),
-                    })}
-                    onClick={() => {
-                      setChosen(day)
+                {week.map((day) => {
+                  const selected = sameDay(day, chosen)
+                  const inMonth = day.getMonth() === chosen.getMonth()
 
-                      if (day.getMonth() !== month.getMonth()) {
-                        setMonth(new Date(day.getFullYear(), day.getMonth(), 1))
-                      }
-                    }}
-                  >
-                    {day.getDate()}
-                  </td>
-                ))}
+                  return (
+                    <td
+                      key={day.toDateString()}
+                      aria-selected={selected}
+                      aria-current={sameDay(day, now) ? "date" : undefined}
+                      tabIndex={selected ? 0 : -1}
+                      ref={selected ? focus : undefined}
+                      data-off={!inMonth || undefined}
+                      {...logseq("sq-date-day", { inMonth, chosen: selected })}
+                      onClick={() => {
+                        setChosen(day)
+                      }}
+                    >
+                      {day.getDate()}
+                    </td>
+                  )
+                })}
               </tr>
             ))}
           </tbody>
@@ -158,6 +213,7 @@ export const DatePicker = ({ frame }: { readonly frame: DatePickerFrame }) => {
         {time === null ? (
           <button
             type="button"
+            ref={focusReplacement}
             className="sq-date-add"
             onClick={() => {
               setTime(clockTime(now))
@@ -168,6 +224,7 @@ export const DatePicker = ({ frame }: { readonly frame: DatePickerFrame }) => {
         ) : (
           <div className="sq-date-row">
             <input
+              ref={focusReplacement}
               className="sq-date-input sq-date-time"
               aria-label="Time"
               value={time}
@@ -187,9 +244,10 @@ export const DatePicker = ({ frame }: { readonly frame: DatePickerFrame }) => {
         {repeater === null ? (
           <button
             type="button"
+            ref={focusReplacement}
             className="sq-date-add"
             onClick={() => {
-              setRepeater({ count: 1, unit: "d" })
+              setRepeater({ kind: ".+", amount: 1, unit: "d" })
             }}
           >
             Add repeater
@@ -197,13 +255,14 @@ export const DatePicker = ({ frame }: { readonly frame: DatePickerFrame }) => {
         ) : (
           <div className="sq-date-row">
             <input
+              ref={focusReplacement}
               className="sq-date-input sq-date-count"
               aria-label="Repeat every"
               inputMode="numeric"
-              value={repeater.count}
+              value={repeater.amount}
               onChange={(event) => {
                 const digits = /^\s*\d+/u.exec(event.currentTarget.value)?.[0]
-                setRepeater({ ...repeater, count: Math.max(1, Number(digits ?? 1)) })
+                setRepeater({ ...repeater, amount: Math.max(1, Number(digits ?? 1)) })
               }}
             />
             <span className="sq-date-select">

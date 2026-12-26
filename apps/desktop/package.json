@@ -1,0 +1,21 @@
+{
+  "name": "@seqno/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "build/main.js",
+  "scripts": {
+    "build": "tsc && pnpm --filter @seqno/web build --outDir ../desktop/dist --emptyOutDir",
+    "start": "install-electron && electron .",
+    "dev": "pnpm build && pnpm start",
+    "smoke": "install-electron && ../../scripts/turn node build/smoke.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "24.19.1",
+    "electron": "45.8.2",
+    "typescript": "7.0.2"
+  },
+  "productName": "seqno"
+}

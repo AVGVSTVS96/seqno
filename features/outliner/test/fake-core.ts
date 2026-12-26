@@ -91,7 +91,7 @@ const apply = (tree: PageTree, command: Command, nextId: number): Applied => {
   })
 }
 
-export const fakeCore = (blocks: readonly Block[]) => {
+export const fakeCore = (blocks: readonly Block[], queryRows?: readonly Block[]) => {
   const commands: Command[] = []
 
   const handlers = CoreRpcs.toLayer(
@@ -137,7 +137,10 @@ export const fakeCore = (blocks: readonly Block[]) => {
               : Effect.succeed(found)
           }),
         WatchPage: () => SubscriptionRef.changes(state),
-        WatchQuery: () => Stream.empty,
+        WatchQuery: () =>
+          queryRows === undefined
+            ? Stream.empty
+            : Stream.make({ _tag: "BlockRows" as const, blocks: queryRows }),
         Search: () => Effect.succeed({ pages: [], blocks: [] }),
         RebuildIndex: () => Effect.void,
         ListPageFiles: () => Effect.succeed([]),

@@ -21,6 +21,7 @@ const uiToCore =
 const sides: ReadonlyArray<{
   files: string[]
   forbidden: readonly Side[]
+  libraries?: readonly string[]
   message: string
 }> = [
   {
@@ -43,7 +44,12 @@ const sides: ReadonlyArray<{
     forbidden: ["ui", "tool"],
     message: "Core code never imports UI code. Move the shared piece into @seqno/domain.",
   },
-  { files: ["apps/**", "features/**"], forbidden: ["core", "tool"], message: uiToCore },
+  {
+    files: ["apps/**", "features/**"],
+    forbidden: ["core", "tool"],
+    libraries: ["loro-crdt", "@sqlite.org/sqlite-wasm", "node:sqlite", "isomorphic-git"],
+    message: uiToCore,
+  },
   {
     files: ["apps/web/src/worker/**"],
     forbidden: ["ui", "tool"],
@@ -58,23 +64,16 @@ const effectHooks = {
     "Derive the value during render, do the work in the event handler that caused the change, or read outside state through an @effect/atom-react atom (useAtomValue, useAtomSet).",
 }
 
-const restrictImports = (forbidden: readonly Side[], message: string) => [
-  "error",
-  {
-    paths: [effectHooks],
-    patterns: [
-      {
-        group: [
-          ...forbidden.flatMap((side) =>
-            packages[side].flatMap((name) => [`@seqno/${name}`, `@seqno/${name}/*`]),
-          ),
-          ...(forbidden.includes("core") ? ["**/worker/**"] : []),
-        ],
-        message,
-      },
-    ],
-  },
-]
+const restrictImports = ({ forbidden, libraries = [], message }: (typeof sides)[number]) => {
+  const modules = forbidden.flatMap((side) => packages[side].map((name) => `@seqno/${name}`))
+  const group = [...modules, ...libraries].flatMap((name) => [name, `${name}/**`])
+
+  if (forbidden.includes("core")) {
+    group.push("**/worker/**")
+  }
+
+  return ["error", { paths: [effectHooks], patterns: [{ group, message }] }]
+}
 
 export default defineConfig({
   extends: [core, react, vitest, antiSlop],
@@ -144,9 +143,9 @@ export default defineConfig({
         "vitest/require-top-level-describe": "off",
       },
     },
-    ...sides.map(({ files, forbidden, message }) => ({
-      files,
-      rules: { "no-restricted-imports": restrictImports(forbidden, message) },
+    ...sides.map((side) => ({
+      files: side.files,
+      rules: { "no-restricted-imports": restrictImports(side) },
     })),
     {
       files: ["features/outliner/src/virtual.tsx"],

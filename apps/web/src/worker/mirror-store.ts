@@ -1,5 +1,6 @@
 import { Effect, Option, Schema } from "effect"
 import { BlockId, PageId } from "@seqno/domain"
+import { SkippedFile } from "@seqno/rpc"
 
 export const KnownText = Schema.Struct({ text: Schema.String, ids: Schema.Array(BlockId) })
 
@@ -19,6 +20,9 @@ export const MirrorVersion = Schema.Record(Schema.String, Schema.Int)
 export type MirrorVersion = typeof MirrorVersion.Type
 
 export interface MirrorStore {
+  readonly skipped: Effect.Effect<readonly SkippedFile[]>
+  readonly setSkipped: (files: readonly SkippedFile[]) => Effect.Effect<void>
+  readonly tracks: (path: string) => Effect.Effect<boolean>
   readonly records: Effect.Effect<ReadonlyMap<string, FileRecord>>
   readonly texts: (path: string) => Effect.Effect<readonly KnownText[]>
   readonly put: (
@@ -35,9 +39,15 @@ export interface MirrorStore {
 export const memoryMirrorStore = (): MirrorStore => {
   const records = new Map<string, FileRecord>()
   const texts = new Map<string, readonly KnownText[]>()
-  const state = { version: Option.none<MirrorVersion>() }
+  const state = { version: Option.none<MirrorVersion>(), skipped: new Array<SkippedFile>() }
 
   return {
+    skipped: Effect.sync(() => state.skipped),
+    setSkipped: (files) =>
+      Effect.sync(() => {
+        state.skipped = [...files]
+      }),
+    tracks: (path) => Effect.sync(() => records.has(path)),
     records: Effect.sync(() => new Map(records)),
     texts: (path) => Effect.sync(() => texts.get(path) ?? []),
     put: (path, record, known) =>
@@ -72,6 +82,7 @@ const StoredRecord = Schema.Struct({
 const StoredTexts = Schema.Struct({ texts: Schema.Array(KnownText) })
 const StoredVersion = Schema.Struct({ version: MirrorVersion })
 
+const decodeSkipped = Schema.decodeUnknownOption(Schema.Array(SkippedFile))
 const decodeRecords = Schema.decodeUnknownOption(Schema.Array(StoredRecord))
 const decodeTexts = Schema.decodeUnknownOption(StoredTexts)
 const decodeVersion = Schema.decodeUnknownOption(StoredVersion)
@@ -153,6 +164,28 @@ const read = (name: StoreName, query: (store: IDBObjectStore) => IDBRequest) =>
   })
 
 export const indexedDbMirrorStore = (graph: string): MirrorStore => ({
+  skipped: Effect.map(
+    read("versions", (store) => store.get(["import", graph])),
+    (row) => Option.getOrElse(decodeSkipped(row), () => []),
+  ),
+  setSkipped: (files) =>
+    write(["versions"], (transaction, done) => {
+      const store = transaction.objectStore("versions")
+      const key = ["import", graph]
+
+      if (files.length === 0) {
+        store.delete(key)
+      } else {
+        store.put(files, key)
+      }
+
+      done()
+    }),
+  tracks: (path) =>
+    Effect.map(
+      read("records", (records) => records.getKey([graph, path])),
+      (key) => key !== undefined,
+    ),
   records: Effect.map(
     read("records", (records) => records.index("graph").getAll(IDBKeyRange.only(graph))),
     (rows) =>

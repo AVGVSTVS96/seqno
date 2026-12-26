@@ -153,7 +153,7 @@ The same query in both syntaxes:
 - **Dataview-style second.** `LIST | TABLE | BOARD ... WHERE ... SORT ... GROUP BY ... LIMIT` parses to the same AST. Text that isn't Logseq syntax is tried as Dataview.
 - **Logseq advanced queries** (`#+BEGIN_QUERY`) are translated by pattern. What can't be translated becomes a "convert me" block that keeps the original and says why.
 - **Typed AST to SQL.** The AST is an Effect Schema with a fixed set of public fields (`page`, `page.day`, `tag`, `task.status`, `property.x`, `updated`, ...). One file maps fields to tables. `under` compiles to a recursive CTE, and page names also match aliases.
-- **`WatchQuery`** parses the text (Logseq syntax, then Dataview), compiles it, works out its read keys, and streams results from the index.
+- **`WatchQuery`** parses the text and asks the index to compile and watch the query. The index matches changed keys, then checks the old and new values of a single edited block before running SQL again.
 
 ## Plugins
 

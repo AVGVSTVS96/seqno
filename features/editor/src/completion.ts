@@ -153,10 +153,20 @@ const popupTooltip = (store: PopupHost) => {
   })
 }
 
-const choicesFor = (popup: Popup, blockId: BlockId, host: EditorHost) =>
-  popup.kind === "Block"
-    ? Effect.map(host.searchBlocks(popup.query), (hits) => blockChoices(hits, popup.query, blockId))
-    : Effect.map(host.searchPages(popup.query), (pages) => pageChoices(pages, popup.query))
+const choicesFor = ({ kind, query }: Popup, blockId: BlockId, host: EditorHost) => {
+  const blocks = () =>
+    Effect.map(host.searchBlocks(query), (hits) => blockChoices(hits, query, blockId))
+
+  if (kind === "Block") {
+    return blocks()
+  }
+
+  const pages = Effect.map(host.searchPages(query), (found) => pageChoices(found, query))
+
+  return kind === "Page"
+    ? Effect.zipWith(blocks(), pages, (hits, ranked) => [...ranked, ...hits], { concurrent: true })
+    : pages
+}
 
 const searchPlugin = (blockId: BlockId, host: EditorHost) =>
   ViewPlugin.define((view) => {
@@ -226,15 +236,22 @@ const closing: Readonly<Record<Popup["kind"], string>> = {
   Slash: "",
 }
 
-const insertRef = (view: EditorView, popup: Popup, value: string) => {
+const insertRef = (view: EditorView, popup: Popup, value: string, kind = popup.kind) => {
   const { state } = view
   const caret = state.selection.main.head
   const close = closing[popup.kind]
   const closed = close !== "" && state.sliceDoc(caret, caret + close.length) === close
-  const insert = refText(popup, value) + (closed ? "" : close)
+  const replace = kind !== popup.kind
+  const from = replace ? popup.from - triggers[popup.kind].length : popup.from
+  const to = replace && closed ? caret + close.length : caret
+
+  const insert = replace
+    ? triggers[kind] + value + closing[kind]
+    : refText(popup, value) + (closed ? "" : close)
+
   view.dispatch({
-    changes: { from: popup.from, to: caret, insert },
-    selection: { anchor: popup.from + insert.length + (closed ? close.length : 0) },
+    changes: { from, to, insert },
+    selection: { anchor: from + insert.length + (closed && !replace ? close.length : 0) },
     userEvent: "input.complete",
     scrollIntoView: true,
   })
@@ -310,7 +327,7 @@ export const accept = (view: EditorView, index: number, now = new Date()): boole
       insertRef(view, popup, title)
     },
     Block: ({ hit }) => {
-      insertRef(view, popup, blockRefId(hit.block))
+      insertRef(view, popup, blockRefId(hit.block), "Block")
     },
     Command: ({ command }) => {
       runCommand(view, popup, command, now)
@@ -391,8 +408,10 @@ export const completion = (blockId: BlockId, host: EditorHost, store: PopupHost)
     keymap.of([
       { key: "ArrowDown", run: move(1) },
       { key: "Ctrl-n", run: move(1) },
+      { mac: "Mod-n", run: move(1) },
       { key: "ArrowUp", run: move(-1) },
       { key: "Ctrl-p", run: move(-1) },
+      { mac: "Mod-p", run: move(-1) },
       { key: "Enter", run: acceptActive },
       { key: "Mod-Enter", run: acceptActive },
       { key: "Shift-Enter", run: openActive(host) },

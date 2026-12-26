@@ -71,3 +71,35 @@ test("journal titles follow Logseq's default MMM do, yyyy format", () => {
     "Aug 31st, 2026",
   ])
 })
+
+test("the harness catches an uncaught exception in the core SharedWorker", async ({
+  seqno,
+  workers,
+}) => {
+  await seqno.openDemoGraph()
+  const { session, errors } = workers
+
+  const { targetInfos } = await session.send("Target.getTargets", {
+    filter: [{ type: "shared_worker" }],
+  })
+
+  const worker = targetInfos.find((target) => target.title === "seqno-core")
+
+  if (worker === undefined) {
+    throw new Error("Missing seqno-core SharedWorker")
+  }
+
+  const { sessionId } = await session.send("Target.attachToTarget", { targetId: worker.targetId })
+  await session.send("Target.sendMessageToTarget", {
+    sessionId,
+    message: JSON.stringify({
+      id: 1,
+      method: "Runtime.evaluate",
+      params: {
+        expression: `queueMicrotask(() => { throw new Error("worker throw") })`,
+      },
+    }),
+  })
+  await expect.poll(() => errors).toHaveLength(1)
+  expect(errors.shift()).toContain("Uncaught Error: worker throw")
+})

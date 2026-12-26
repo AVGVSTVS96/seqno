@@ -175,7 +175,12 @@ export const BrowserGraphPlaces = Layer.effect(
             }),
           ),
         ),
-      forget: (graph) => Effect.andThen(Effect.ignore(locations.forget(graph)), orphansDropped),
+      forget: (graph) =>
+        Effect.gen(function* () {
+          yield* Effect.ignore(locations.forget(graph))
+          yield* indexedDbMirrorStore(graph).setSkipped([])
+          yield* orphansDropped
+        }),
     })
   }),
 )

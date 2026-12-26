@@ -1,5 +1,5 @@
 import { RegistryProvider } from "@effect/atom-react"
-import { expect, test } from "vitest"
+import { assert, expect, test } from "vitest"
 import { page, userEvent } from "vitest/browser"
 import { render } from "vitest-browser-react"
 import type { ReactNode } from "react"
@@ -75,6 +75,30 @@ test("renders blocks as flat rows with their depth and Logseq markdown", async (
   await expect
     .element(page.getByRole("link", { name: "docs" }))
     .toHaveAttribute("href", "https://example.com")
+})
+
+test("dragging just the bottom edge replaces the image size without touching surrounding text", async () => {
+  const { core } = await mount([
+    block(1, "Before ![plan](blob:plan){:width 240, :height 120} after"),
+  ])
+
+  const image = page.getByRole("img", { name: "plan" })
+  await expect.element(image).toHaveStyle({ width: "240px", height: "120px" })
+  const frame = image.element().parentElement
+  assert.isNotNull(frame)
+  await userEvent.dragAndDrop(frame, frame, {
+    sourcePosition: { x: 237, y: 117 },
+    targetPosition: { x: 237, y: 97 },
+  })
+  await expect
+    .poll(() => core.commands)
+    .toEqual([
+      { _tag: "EditText", blockId: id(1), from: 25, to: 50, insert: "{:height 100, :width 240}" },
+    ])
+  await image.click()
+  await expect
+    .element(editor())
+    .toHaveValue("Before ![plan](blob:plan){:height 100, :width 240} after")
 })
 
 test("page refs and tags navigate to their page", async () => {

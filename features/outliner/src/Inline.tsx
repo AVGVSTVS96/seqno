@@ -276,7 +276,7 @@ const Image = ({ node }: { readonly node: Extract<Inline, { readonly _tag: "Imag
   const edit = use(BlockSource)
   const [full, setFull] = useState(false)
   const picture = useRef<HTMLImageElement>(null)
-  const { url, alt, span, size, width } = node
+  const { url, alt, span, size, width, height } = node
   const source = renderer.resolveAsset(url) ?? (absoluteUrl.test(url) ? url : undefined)
 
   if (source === undefined) {
@@ -288,24 +288,25 @@ const Image = ({ node }: { readonly node: Extract<Inline, { readonly _tag: "Imag
     )
   }
 
-  const keepWidth = (frame: HTMLElement) => {
-    const before = frame.offsetWidth
+  const keepSize = (frame: HTMLElement) => {
+    frame.removeEventListener("click", stop)
+    const beforeWidth = frame.offsetWidth
+    const beforeHeight = frame.offsetHeight
     window.addEventListener(
       "pointerup",
       () => {
-        const after = Math.round(frame.offsetWidth)
+        const { offsetWidth, offsetHeight } = frame
 
-        if (edit === null || after === before) {
+        if (
+          edit === null ||
+          !frame.isConnected ||
+          (offsetWidth === beforeWidth && offsetHeight === beforeHeight)
+        ) {
           return
         }
 
-        const suffix = `{:width ${after}}`
-
-        if (size === null) {
-          edit(span.to, span.to, suffix)
-        } else {
-          edit(size.from, size.to, suffix)
-        }
+        frame.addEventListener("click", stop, { once: true })
+        edit(size?.from ?? span.to, span.to, `{:height ${offsetHeight}, :width ${offsetWidth}}`)
       },
       { once: true },
     )
@@ -314,9 +315,9 @@ const Image = ({ node }: { readonly node: Extract<Inline, { readonly _tag: "Imag
   return (
     <span
       {...logseq("seqno-image-frame")}
-      style={width === null ? undefined : { width }}
+      style={{ width: width ?? undefined, height: height ?? undefined }}
       onPointerDown={(event) => {
-        keepWidth(event.currentTarget)
+        keepSize(event.currentTarget)
       }}
     >
       <img

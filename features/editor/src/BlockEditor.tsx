@@ -26,7 +26,15 @@ export const BlockEditor = (options: BlockEditorOptions & { readonly className?:
       ref={mount}
     >
       {frame === null ? null : <PopupView frame={frame} />}
-      {picker === null ? null : <DatePicker key={picker.kind} frame={picker} />}
+      {picker === null ? null : (
+        <DatePicker
+          key={picker.kind}
+          frame={picker}
+          onSubmit={() => {
+            options.host.act({ _tag: "Exit" })
+          }}
+        />
+      )}
     </div>
   )
 }

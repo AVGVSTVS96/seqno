@@ -74,6 +74,18 @@ describe("read set: the keys a live query listens to", () => {
     )
   })
 
+  it("resolves aliases for a negative name comparison when evaluating a row", () => {
+    expect(
+      namesRead(
+        {
+          find: "blocks",
+          where: { _tag: "Compare", field: "ref", op: "!=", value: "Database" },
+        },
+        ctx,
+      ),
+    ).toEqual(Result.succeed(["database"]))
+  })
+
   it("lists the names whose aliases must be resolved first", () => {
     expect(namesRead(query("(and [[Database]] (tag x) (page foo))"), ctx)).toEqual(
       Result.succeed(["database", "x", "foo"]),

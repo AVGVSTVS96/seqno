@@ -18,7 +18,7 @@ The core side's SQLite index, built from `GraphEvent`s and rebuildable at any ti
 - `start` and `owe` write every page `pages` reads, in one write that reads them under the index's write lock, so a half-filled index already knows every page's name and alias and never lists a page that exists as one that is only referenced.
 - The `unwritten` marks live in the index, so an image saved part-way through a fill says which pages it still owes, and loading it lets the fill go on.
 - `refresh(contents)` takes each page's events as read from the graph now: blocks the index still has on that page but the events don't are deleted, and a page with no events is deleted. It is how a loaded image catches up.
-- Each `apply` wakes only live queries whose keys changed. Typing in a block touches `text` and `updated`, nothing else.
+- Each `apply` wakes only live queries whose keys changed. `watchQuery(query, ctx)` also checks the before and after values of a single edited block and skips SQL when the result cannot change. Structural changes and batches still use key matching.
 - Events must come in order: a page before its blocks, a parent before its children. Otherwise the batch rolls back with `IndexError`.
 
 ## Tests
@@ -33,4 +33,3 @@ pnpm test --project @seqno/index
 
 - `layerWasm` (the OPFS file) has no tests here, and the web app uses `layerWasmMemory` and saves images instead (see `apps/web`).
 - Two pages with the same normalized name break `pages.name_lc UNIQUE` and fail the whole batch.
-- A woken live query always re-runs; `@seqno/query`'s `blockChangeAffects` row check is not wired in.

@@ -54,7 +54,7 @@ More in [architecture](docs/architecture.md), [decisions](docs/decisions.md) and
 
 ## Status
 
-Early. The web app runs in Chrome and Edge. Hardening comes next, then iOS and desktop. It's not ready for your real notes yet.
+The web app runs in Chrome and Edge. An [Electron development build](apps/desktop/README.md) runs the same app on desktop. iOS and real-device iCloud sync are still in progress. Use a copy of your Logseq graph while we test imports and sync.
 
 ## Try it
 
@@ -66,6 +66,8 @@ To run it yourself, with Node 24 and pnpm:
 pnpm install
 pnpm --filter @seqno/web dev
 ```
+
+For desktop, run `pnpm --filter @seqno/desktop dev` after installing dependencies. The first launch downloads Electron.
 
 ## Credits
 

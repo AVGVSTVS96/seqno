@@ -187,6 +187,7 @@ describe(parseInline, () => {
       alt: "s",
       url: "a.png",
       width: 480,
+      height: 240,
       size: { from: 11, to: 36 },
       span: { from: 0, to: 36 },
     })
@@ -196,6 +197,35 @@ describe(parseInline, () => {
       text: "{not size}",
       span: { from: 11, to: 21 },
     })
+  })
+
+  it("reads either image dimension alone and both in reverse order", () => {
+    expect(parseInline("![s](a.png){:width 120.5}")[0]).toMatchObject({
+      width: 120.5,
+      height: null,
+    })
+    expect(parseInline("![s](a.png){:height 60}")[0]).toMatchObject({
+      width: null,
+      height: 60,
+    })
+    expect(parseInline("![s](a.png){:width 120, :height 60.5}")[0]).toMatchObject({
+      width: 120,
+      height: 60.5,
+    })
+  })
+
+  it("includes an Org asset's size in its source span", () => {
+    expect(parseInline("[[../assets/a.png]]{:height 60, :width 120}", 5, "org")).toStrictEqual([
+      {
+        _tag: "Image",
+        alt: "",
+        url: "../assets/a.png",
+        width: 120,
+        height: 60,
+        size: { from: 24, to: 48 },
+        span: { from: 5, to: 48 },
+      },
+    ])
   })
 
   it("leaves snake_case, lone markers and unclosed brackets as text", () => {

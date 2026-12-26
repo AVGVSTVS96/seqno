@@ -7,7 +7,7 @@ A tool: Playwright flows that drive the built web app in headless Chrome, plus a
 | Path             | What it holds                                                                                                                                                         |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `flows/*.e2e.ts` | User flows: onboarding, startup, journals, editing, blocks, embeds, history, pages, queries, import, and self-tests of the harness.                                   |
-| `src/test.ts`    | The shared `test`: fails any test whose page throws an uncaught error, and holds role-based locators.                                                                 |
+| `src/test.ts`    | The shared `test` fails on uncaught exceptions in the page or its shared workers and holds role-based locators.                                                       |
 | `src/opfs.ts`    | `seedOpfs`, `loadGraphFolder`, `opfsFiles`, `fixtureGraph`: put fixture graphs into OPFS or behind the folder picker.                                                 |
 | `src/steady.ts`  | `crawl` scrolls a step a frame and lists each painted frame where the top row moved; `landsOn` checks Back put the same row back at the same place and kept it there. |
 | `src/env.ts`     | Runs against `SEQNO_E2E_BASE_URL` if set; otherwise builds and previews `apps/web` on a free port (`SEQNO_E2E_PORT` to pick one).                                     |
@@ -28,5 +28,5 @@ pnpm --filter @seqno/e2e test
 
 ## Known gaps
 
-- The page-error guard sees main-thread errors only. An error thrown inside the core worker fails a test only if it reaches the page.
+- Chrome can miss unhandled promise rejections in shared workers. The harness listens for exceptions through the Chrome DevTools Protocol.
 - `test` quiets the demo graphs' tips by default; `test.use({ hints: true })` turns them on. `openDemo(page, path, graph)` picks a demo graph in the first-visit chooser.

@@ -766,25 +766,108 @@ describe("the core worker on the real graph, vault and index", () => {
     ),
   )
 
-  it.effect("the open that imports a folder lists the files it left out, once", () =>
-    Effect.scoped(
+  it.effect(
+    "each tab sees unresolved import warnings once per open, including after a restart",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* emptyFolder
+          yield* Effect.promise(async () => {
+            await mkdir(join(root, "pages"))
+            await writeFile(join(root, "pages", "Garden.md"), "- beds")
+            await writeFile(join(root, "pages", "garden.md"), "- same name")
+            await writeFile(join(root, "pages", "notes.txt"), "plain text")
+          })
+
+          const duplicates = {
+            path: "pages/garden.md",
+            reason: "has the same page name as an earlier file: garden",
+          }
+
+          const unsupported = { path: "pages/notes.txt", reason: "isn't a Markdown or Org page" }
+
+          const open = Effect.scoped(
+            Effect.gen(function* () {
+              const core = yield* coreOn(root)
+
+              return (yield* core.OpenGraph({ graph: "og" })).skipped
+            }),
+          )
+
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const tabs = yield* tabsOn(root)
+              const first = yield* tabs(1)
+              const second = yield* tabs(2)
+              assert.deepStrictEqual((yield* first.OpenGraph({ graph: "og" })).skipped, [
+                duplicates,
+                unsupported,
+              ])
+              assert.deepStrictEqual((yield* first.OpenGraph({ graph: "og" })).skipped, [])
+              assert.deepStrictEqual((yield* second.OpenGraph({ graph: "og" })).skipped, [
+                duplicates,
+                unsupported,
+              ])
+            }),
+          )
+
+          assert.deepStrictEqual(yield* open, [duplicates, unsupported])
+          yield* Effect.promise(async () => {
+            await rm(join(root, "pages", "notes.txt"))
+          })
+          assert.deepStrictEqual(yield* open, [duplicates])
+          yield* Effect.promise(async () => {
+            await rename(join(root, "pages", "garden.md"), join(root, "pages", "Orchard.md"))
+          })
+          assert.deepStrictEqual(yield* open, [])
+        }),
+      ),
+  )
+
+  it.live(
+    "an iCloud placeholder stays in the import report until the mirror picks up its page",
+    () =>
       Effect.gen(function* () {
         const root = yield* emptyFolder
+        const graph = "og"
+        const missing = [{ path: "pages/Seeds.md", reason: "isn't downloaded from iCloud yet" }]
+
+        const open = Effect.scoped(
+          Effect.flatMap(coreOn(root), (core) => core.OpenGraph({ graph })),
+        )
+
         yield* Effect.promise(async () => {
           await mkdir(join(root, "pages"))
-          await writeFile(join(root, "pages", "Garden.md"), "- beds")
-          await writeFile(join(root, "pages", "garden.md"), "- same name")
-          await writeFile(join(root, "pages", "notes.txt"), "plain text")
+          await writeFile(join(root, "pages", ".Seeds.md.icloud"), "")
         })
-        const first = yield* coreOn(root)
-        const opened = yield* first.OpenGraph({ graph: "og" })
-        assert.deepStrictEqual(opened.skipped, [
-          { path: "pages/garden.md", reason: "has the same page name as an earlier file: garden" },
-          { path: "pages/notes.txt", reason: "isn't a Markdown or Org page" },
-        ])
-        assert.deepStrictEqual((yield* first.OpenGraph({ graph: "og" })).skipped, [])
+        assert.deepStrictEqual((yield* open).skipped, missing)
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const core = yield* coreOn(root)
+            assert.deepStrictEqual((yield* core.OpenGraph({ graph })).skipped, missing)
+            yield* Effect.promise(async () => {
+              await writeFile(join(root, "pages", "Seeds.md"), "- coriander")
+              await rm(join(root, "pages", ".Seeds.md.icloud"))
+            })
+            yield* core.CheckFiles()
+
+            const pages = yield* core.GetPages().pipe(
+              Effect.repeat({
+                until: (found) => found.some((page) => page.title === "Seeds"),
+                schedule: Schedule.spaced("100 millis"),
+              }),
+            )
+
+            const seeds = yield* core.GetPage({ pageId: named(pages, "Seeds").id })
+            assert.deepStrictEqual(
+              seeds.blocks.map((block) => block.text),
+              ["coriander"],
+            )
+          }),
+        )
+        assert.deepStrictEqual((yield* open).skipped, [])
       }),
-    ),
+    15_000,
   )
 
   it.effect("a folder of markdown with no edit log yet is imported as it is, not replaced", () =>

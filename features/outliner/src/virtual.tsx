@@ -87,17 +87,22 @@ const scrollTo = (
     return
   }
 
-  const top =
-    adjustments === undefined
-      ? offset
-      : element.scrollTop + adjustments + (roundedAway.get(element) ?? 0)
+  const previous = roundedAway.get(element)
+  const rest = previous?.position === element.scrollTop ? previous.fraction : 0
+  const top = adjustments === undefined ? offset : element.scrollTop + adjustments + rest
 
   element.scrollTo(behavior === undefined ? { top } : { top, behavior })
-  const away = top - element.scrollTop
-  roundedAway.set(element, adjustments !== undefined && Math.abs(away) < 1 ? away : 0)
+  const position = element.scrollTop
+  const fraction = top - position
+
+  if (adjustments !== undefined && Math.abs(fraction) < 1) {
+    roundedAway.set(element, { position, fraction })
+  } else {
+    roundedAway.delete(element)
+  }
 }
 
-const roundedAway = new WeakMap<Element, number>()
+const roundedAway = new WeakMap<Element, { position: number; fraction: number }>()
 
 const heightOf = (element: HTMLElement, entry?: ResizeObserverEntry) =>
   entry?.borderBoxSize[0]?.blockSize ?? element.getBoundingClientRect().height

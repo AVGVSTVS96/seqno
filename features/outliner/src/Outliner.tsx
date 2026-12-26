@@ -57,6 +57,7 @@ import { RowView } from "./Row.tsx"
 import type { RowActions } from "./Row.tsx"
 import { highlights, selectedRange } from "./selection.ts"
 import type { Selection } from "./selection.ts"
+import { SelectionToolbar } from "./SelectionToolbar.tsx"
 import { EditorIntent } from "./slot.ts"
 import type { EditorSlotProps } from "./slot.ts"
 import { nextMarker } from "./tasks.ts"
@@ -149,19 +150,13 @@ const labelOf = (nodes: readonly Inline[]): string =>
     )
     .join("")
 
-const markdownOf = (view: Outline, blockId: BlockId, level: number): string => {
-  const block = view.rows.find((row) => row.block.id === blockId)?.block
-
-  if (block === undefined) {
-    return ""
-  }
-
+const markdownOf = (view: Outline, block: Block, level: number): string => {
   const pad = "\t".repeat(level)
   const own = `${pad}- ${block.text.replaceAll("\n", `\n${pad}  `)}`
 
-  return [own, ...view.children(blockId).map((child) => markdownOf(view, child.id, level + 1))]
-    .filter((line) => line !== "")
-    .join("\n")
+  return [own, ...view.children(block.id).map((child) => markdownOf(view, child, level + 1))].join(
+    "\n",
+  )
 }
 
 const Breadcrumbs = ({
@@ -436,6 +431,7 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
   const dispatchAll = async (commands: readonly Command[]) =>
     await runAll(commands).then(Exit.isSuccess)
 
+  const toolbar = useRef<HTMLButtonElement>(null)
   const pressed = useRef<BlockId | null>(null)
   const swept = useRef(false)
   const vimKeys = useRef("")
@@ -558,6 +554,8 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
   const selected = range === null ? [] : rows.slice(range[0], range[1]).map((row) => row.block.id)
   const selectedSet = new Set(selected)
   const highlighted = highlights(rows, range)
+  const selectionRoots = selected.length === 0 ? null : nonEmpty(topLevel(view, selected))
+  const openMenu = onBlockMenu ?? parent.openMenu
 
   const reveal = (blockId: BlockId) => {
     const shown = container.current?.querySelector(`[data-block-id="${blockId}"]`) ?? null
@@ -737,16 +735,46 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
     })
   }
 
-  const copy = async (blockIds: readonly BlockId[]) => {
-    await navigator.clipboard
-      .writeText(blockIds.map((id) => markdownOf(view, id, 0)).join("\n"))
-      .catch(() => {})
+  const markdown = (blockIds: readonly BlockId[]) =>
+    blockIds
+      .flatMap((id) => {
+        const row = rows[indexOf(id)]
+
+        return row === undefined ? [] : [markdownOf(view, row.block, 0)]
+      })
+      .join("\n")
+
+  const copy = (blockIds: readonly BlockId[]) => {
+    const text = markdown(blockIds)
+    void navigator.clipboard.writeText(text).catch(() => {})
+
+    return text
+  }
+
+  const clearSelection = () => {
+    setSelection(null)
+    focusTree()
+  }
+
+  const remove = (blockIds: readonly [BlockId, ...BlockId[]]) => {
+    dispatch({ _tag: "DeleteBlocks", blockIds })
+    clearSelection()
+  }
+
+  const cycleTasks = (blockIds: readonly BlockId[]) => {
+    for (const id of blockIds) {
+      const block = rows[indexOf(id)]?.block
+
+      if (block !== undefined) {
+        setTask(block, nextMarker(contentOf(block.text, dialectOf(block.pageId)).marker))
+      }
+    }
   }
 
   const runBlockKey = (action: BlockKey, visual: boolean) => {
     const head = selection === null ? -1 : indexOf(selection.head)
     const anchor = visual ? (selection?.anchor ?? null) : null
-    const chosen = nonEmpty(topLevel(view, selected))
+    const chosen = selectionRoots
 
     const go = (index: number) => {
       const row = rows[Math.max(0, Math.min(rows.length - 1, index))]
@@ -757,11 +785,6 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
     }
 
     const row = rows[head]
-
-    const yank = (blockIds: readonly BlockId[]) => {
-      registry.set(blockRegister, blockIds.map((id) => markdownOf(view, id, 0)).join("\n"))
-      void copy(blockIds)
-    }
 
     const put = (below: boolean) => {
       const text = registry.get(blockRegister)
@@ -814,7 +837,7 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
 
         const end = Math.max(...chosen.map((id) => rows[indexOf(id)]?.end ?? 0))
         const next = rows[end] ?? rows[indexOf(chosen[0]) - 1]
-        yank(chosen)
+        registry.set(blockRegister, copy(chosen))
         dispatch({ _tag: "DeleteBlocks", blockIds: chosen })
 
         if (next === undefined) {
@@ -828,7 +851,7 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
           return
         }
 
-        yank(chosen)
+        registry.set(blockRegister, copy(chosen))
         select(chosen[0])
       },
       Put: ({ below }) => {
@@ -912,14 +935,16 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
     const head = selection === null ? -1 : indexOf(selection.head)
     const anchor = selection === null ? -1 : indexOf(selection.anchor)
-    const chosen = nonEmpty(topLevel(view, selected))
+    const chosen = selectionRoots
     const vertical = key === "ArrowUp" || key === "ArrowDown"
     const down = key === "ArrowDown"
     const step = historyStep(event)
     const chorded = chord.current
     chord.current = !mod && !event.altKey && key === "t" ? "t" : ""
 
-    if (step !== null) {
+    if (event.altKey && key === "F10" && toolbar.current !== null) {
+      toolbar.current.focus()
+    } else if (step !== null) {
       history(step)
     } else if (vertical && isMoveChord(event) && chosen !== null) {
       moveBy(view, chosen, down ? 1 : -1)
@@ -987,13 +1012,7 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
 
       linewise.current = false
     } else if (key === "Enter" && mod && chosen !== null) {
-      for (const id of chosen) {
-        const block = rows[indexOf(id)]?.block
-
-        if (block !== undefined) {
-          setTask(block, nextMarker(contentOf(block.text, dialectOf(block.pageId)).marker))
-        }
-      }
+      cycleTasks(chosen)
     } else if (key === "Enter" && event.shiftKey && selection !== null) {
       onNavigate({ _tag: "SidebarBlock", blockId: selection.head })
     } else if (key === "Enter" && head !== -1) {
@@ -1005,8 +1024,7 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
     } else if (key === "Tab" && chosen !== null) {
       dispatch({ _tag: event.shiftKey ? "Outdent" : "Indent", blockIds: chosen })
     } else if ((key === "Backspace" || key === "Delete") && chosen !== null) {
-      dispatch({ _tag: "DeleteBlocks", blockIds: chosen })
-      setSelection(null)
+      remove(chosen)
     } else if (mod && key === "a" && event.shiftKey) {
       const first = rows[0]
       const last = rows.at(-1)
@@ -1021,11 +1039,10 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
         select(up)
       }
     } else if (mod && key === "c" && chosen !== null) {
-      void copy(chosen)
+      copy(chosen)
     } else if (mod && key === "x" && chosen !== null) {
-      void copy(chosen)
-      dispatch({ _tag: "DeleteBlocks", blockIds: chosen })
-      setSelection(null)
+      copy(chosen)
+      remove(chosen)
     } else {
       return
     }
@@ -1034,7 +1051,7 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
   }
 
   const onPaste = (event: ClipboardEvent<HTMLDivElement>) => {
-    const last = topLevel(view, selected).at(-1)
+    const last = selectionRoots?.at(-1)
 
     if (event.target !== event.currentTarget || last === undefined) {
       return
@@ -1057,7 +1074,10 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {
     const next = event.relatedTarget
 
-    if (next instanceof Node && event.currentTarget.contains(next)) {
+    if (
+      next === container.current ||
+      (next instanceof Node && event.currentTarget.contains(next))
+    ) {
       return
     }
 
@@ -1065,7 +1085,7 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
       return
     }
 
-    if (event.target === event.currentTarget) {
+    if (event.target === event.currentTarget || event.currentTarget !== container.current) {
       setSelection(null)
     }
   }
@@ -1222,20 +1242,18 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
         toggleRefs(block.id)
       },
       menu: (event) => {
-        const open = onBlockMenu ?? parent.openMenu
-
-        if (open === undefined) {
+        if (openMenu === undefined) {
           return
         }
 
         event.preventDefault()
-        const chosen = selectedSet.has(block.id) ? nonEmpty(topLevel(view, selected)) : null
+        const targets = selectedSet.has(block.id) ? selectionRoots : null
 
-        if (chosen === null) {
+        if (targets === null) {
           select(block.id)
         }
 
-        open({ pageId, blockIds: chosen ?? [block.id], x: event.clientX, y: event.clientY })
+        openMenu({ pageId, blockIds: targets ?? [block.id], x: event.clientX, y: event.clientY })
       },
       fold: (ancestor) => {
         setHoveredGuide(null)
@@ -1252,7 +1270,7 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
     Query: QueryView,
     editor: Editor,
     resolveAsset: resolveAsset ?? parent.resolveAsset,
-    openMenu: onBlockMenu ?? parent.openMenu,
+    openMenu,
     vim,
     readOnly,
     codeStyle: props.codeStyle ?? parent.codeStyle,
@@ -1400,6 +1418,34 @@ const OutlineView = (props: OutlinerProps & { readonly tree: PageTree }) => {
             />
           )}
         </div>
+        {readOnly || selected.length < 2 || selectionRoots === null ? null : (
+          <SelectionToolbar
+            ref={toolbar}
+            count={selected.length}
+            onCopy={() => {
+              copy(selectionRoots)
+            }}
+            onIndent={(direction) => {
+              dispatch({ _tag: direction, blockIds: selectionRoots })
+            }}
+            onCycle={() => {
+              cycleTasks(selectionRoots)
+            }}
+            onDelete={() => {
+              remove(selectionRoots)
+            }}
+            onMore={
+              openMenu === undefined
+                ? undefined
+                : (x, y) => {
+                    openMenu({ pageId, blockIds: selectionRoots, x, y })
+                  }
+            }
+            onClear={clearSelection}
+            onReturn={focusTree}
+            onBlur={onBlur}
+          />
+        )}
       </div>
     </RenderContext>
   )

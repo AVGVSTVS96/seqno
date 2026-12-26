@@ -40,6 +40,7 @@ export interface Session {
   readonly searches: string[]
   readonly handoff: Handoff
   readonly pages: PageName[]
+  readonly hits: BlockHit[]
   rejecting: boolean
 }
 
@@ -50,6 +51,7 @@ export const session = (): Session => ({
   searches: [],
   handoff: createHandoff(),
   pages: [page("Project X"), page("Projects"), page("Garden Plan")],
+  hits: [hit],
   rejecting: false,
 })
 
@@ -112,7 +114,9 @@ export const mount = (
         Effect.sync(() => {
           within.searches.push(`block:${query}`)
 
-          return [hit]
+          return within.hits.filter(({ block: found }) =>
+            found.text.toLowerCase().includes(query.trim().toLowerCase()),
+          )
         }),
       saveAssets: async (files) =>
         await Promise.resolve(files.map((file) => `![${file.name}](../assets/${file.name})`)),

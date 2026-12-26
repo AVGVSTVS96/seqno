@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { normalizePageName } from "@seqno/domain"
 import type { Block, BlockId, Page, PageId } from "@seqno/domain"
 import type { PageStat, ReferencedPage, Reference } from "@seqno/rpc"
 
@@ -133,16 +134,52 @@ const compareBy = (column: SortColumn) => (left: PageRow, right: PageRow) => {
   return a - b
 }
 
+export interface PageFilters {
+  readonly tag: string
+  readonly backlinks: "all" | "with" | "without"
+  readonly source: "all" | "created" | "referenced" | "favorites"
+}
+
+export const pageTags = (pages: readonly Page[]) => {
+  const tags = new Map<string, string>()
+
+  for (const page of pages) {
+    for (const tag of listValues(page.props["tags"] ?? "")) {
+      const name = normalizePageName(tag)
+
+      if (!tags.has(name)) {
+        tags.set(name, tag)
+      }
+    }
+  }
+
+  return [...tags].toSorted(([a], [b]) => a.localeCompare(b))
+}
+
 export const visibleRows = (
   rows: readonly PageRow[],
-  options: { readonly sort: TableSort; readonly filter: string; readonly journals: boolean },
+  options: {
+    readonly sort: TableSort
+    readonly filter: string
+    readonly journals: boolean
+    readonly tag?: string
+    readonly backlinks?: PageFilters["backlinks"]
+  },
 ): readonly PageRow[] => {
   const needle = options.filter.trim().toLowerCase()
   const compare = compareBy(options.sort.column)
+  const tag = normalizePageName(options.tag ?? "")
 
   return rows
-    .filter((row) => options.journals || row.page.journalDay === null)
-    .filter((row) => needle === "" || row.page.title.toLowerCase().includes(needle))
+    .filter(
+      ({ page, backlinks }) =>
+        (options.journals || page.journalDay === null) &&
+        (needle === "" || page.title.toLowerCase().includes(needle)) &&
+        (options.backlinks !== "with" || backlinks > 0) &&
+        (options.backlinks !== "without" || backlinks === 0) &&
+        (tag === "" ||
+          listValues(page.props["tags"] ?? "").some((value) => normalizePageName(value) === tag)),
+    )
     .toSorted((left, right) => {
       const order = options.sort.descending ? compare(right, left) : compare(left, right)
 
@@ -176,7 +213,7 @@ export const listValues = (value: string) =>
     .map((part) =>
       part
         .trim()
-        .replace(/^\[\[(.*)\]\]$/u, "$1")
+        .replace(/^#?\[\[(.*)\]\]$/u, "$1")
         .replace(/^#/u, ""),
     )
     .filter((part) => part !== "")

@@ -1,0 +1,46 @@
+.seqno-selection-toolbar {
+  position: fixed;
+  z-index: 10;
+  inset-block-end: max(var(--space-4), env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  max-width: calc(100vw - 2 * var(--space-2));
+  box-sizing: border-box;
+  overflow-x: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-popover);
+  box-shadow: var(--shadow-popover);
+  color: var(--fg);
+  font: var(--weight-medium) var(--text-sm) / var(--leading-sm) var(--font-sans);
+  user-select: none;
+}
+
+.seqno-selection-toolbar > span {
+  padding-inline: var(--space-2);
+  margin-inline-end: var(--space-1);
+  border-inline-end: 1px solid var(--border);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.seqno-selection-toolbar > button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.seqno-selection-toolbar > button:is(:hover, :focus-visible) {
+  background: var(--bg-hover);
+}

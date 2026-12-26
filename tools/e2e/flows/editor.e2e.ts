@@ -112,16 +112,47 @@ test("/Scheduled picks a date in a calendar, and an empty block gets a warning",
   const now = new Date()
   const day = new Date(now.getFullYear(), now.getMonth() + 1, 15)
   const stamp = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-15 ${day.toLocaleString("en-US", { weekday: "short" })}`
-  await expect(seqno.editor).toHaveText(`${welcome}SCHEDULED: <${stamp}>`)
-  await expect(seqno.editor).toBeFocused()
+  await expect(seqno.editor).toHaveCount(0)
+  await expect(seqno.today.getByRole("treeitem", { selected: true })).toContainText(
+    `SCHEDULED: <${stamp}>`,
+  )
 
-  await page.keyboard.press("Escape")
   await seqno.today.getByRole("button", { name: "Add a block" }).click()
   await expect(seqno.editor).toBeFocused()
   await page.keyboard.type("/Deadline")
   await page.keyboard.press("Enter")
   await expect(page.getByRole("status").getByText("Please add some content first.")).toBeVisible()
   await expect(page.getByRole("dialog", { name: "Deadline date" })).toHaveCount(0)
+})
+
+test("/Deadline accepts a date by keyboard and Escape returns to editing", async ({
+  page,
+  seqno,
+}) => {
+  await page.keyboard.type(" /Deadline")
+  await page.keyboard.press("Enter")
+  const picker = page.getByRole("dialog", { name: "Deadline date" })
+  const chosen = picker.getByRole("gridcell", { selected: true })
+  await expect(chosen).toBeFocused()
+  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("Escape")
+  await expect(seqno.editor).toBeFocused()
+  await expect(seqno.editor).toHaveText(welcome)
+  await page.keyboard.type("/Deadline")
+  await page.keyboard.press("Enter")
+  await expect(chosen).toBeFocused()
+  await page.keyboard.press("ArrowRight")
+  const day = new Date()
+  day.setDate(day.getDate() + 1)
+  await expect(chosen).toHaveText(String(day.getDate()))
+  await expect(chosen).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(picker).toHaveCount(0)
+  await expect(seqno.editor).toHaveCount(0)
+  const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`
+  await expect(seqno.today.getByRole("treeitem", { selected: true })).toContainText(
+    `DEADLINE: <${date} `,
+  )
 })
 
 const linked = `${welcome} [[Getting started]]`
@@ -143,7 +174,7 @@ const closings: ReadonlyArray<readonly [string, (page: Page) => Promise<void>]> 
     "a click on the suggestion",
     async (page) => {
       await typeLink(page)
-      await page.getByRole("option", { name: "Getting started" }).click()
+      await page.getByRole("option", { name: "Getting started", exact: true }).click()
     },
   ],
   [

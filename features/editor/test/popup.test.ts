@@ -125,7 +125,7 @@ describe("slash menu", () => {
     submitDate(view, "SCHEDULED", {
       date: new Date(2026, 9, 8),
       time: "09:30",
-      repeater: { count: 1, unit: "w" },
+      repeater: { kind: ".+", amount: 1, unit: "w" },
     })
     assert.deepStrictEqual(
       [text(view), popups.picker()],

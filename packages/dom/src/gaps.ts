@@ -19,7 +19,6 @@ const why = {
   defaultQueries:
     "the default queries under today's journal (:default-queries), which seqno doesn't have yet",
   batchDelete: "the batch-delete bar of Logseq's All pages table, which seqno doesn't have yet",
-  filters: "Logseq's linked references filter dialog, which seqno doesn't have yet",
   queryBuilder: "Logseq's query builder, which seqno doesn't have yet",
   handbooks: "search in Logseq's handbooks panel, which seqno doesn't have yet",
   tables: "Logseq's Markdown table rendering, which seqno doesn't have yet",
@@ -97,7 +96,6 @@ export const gaps: Readonly<Record<string, string>> = Object.fromEntries(
     ...each(why.gitDialogs, ["#modal-headline"]),
     ...each(why.defaultQueries, ["#today-queries"]),
     ...each(why.batchDelete, [".actions-wrap", ".has-selected"]),
-    ...each(why.filters, [".ls-filters"]),
     ...each(why.queryBuilder, [".query-builder-picker"]),
     ...each(why.handbooks, [".search-results-wrap"]),
     ...each(why.tables, [".table-wrapper"]),

@@ -11,7 +11,7 @@ import { Choice } from "./popup.ts"
 import type { Popup } from "./popup.ts"
 
 const labels: Readonly<Record<Popup["kind"], string>> = {
-  Page: "Search for a page",
+  Page: "Search for a page or block",
   Tag: "Search for a tag",
   Block: "Search for a block",
   Slash: "Commands",

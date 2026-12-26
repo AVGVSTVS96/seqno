@@ -16,7 +16,9 @@ import { defaultPropertyConfig } from "@seqno/syntax"
 import type { PropertyConfig } from "@seqno/syntax"
 import { titleIn } from "./facets.ts"
 import { indexer } from "./indexer.ts"
-import { REBUILT, toInvalidation } from "./keys.ts"
+import { REBUILT } from "./keys.ts"
+import { liveQueries } from "./queries.ts"
+import type { BlockEdit } from "./queries.ts"
 import type { Changes, ReadKey } from "./keys.ts"
 import {
   RELAXED,
@@ -401,9 +403,10 @@ const applyAll = (
   db: Statements,
   events: Iterable<GraphEvent>,
   properties: PropertyConfig,
+  edited?: (read: () => BlockEdit) => void,
 ): Changes => {
   const changes: Changes = new Map()
-  const { index, settle } = indexer(db, changes, properties)
+  const { index, settle } = indexer(db, changes, properties, edited)
 
   for (const event of events) {
     index(event)
@@ -431,6 +434,7 @@ const make = Effect.gen(function* () {
   const sqlite = yield* Sqlite
   const properties = yield* PropertySettings
   const reactivity = yield* Reactivity.make
+  const { watchQuery, invalidation } = liveQueries(sqlite, reactivity)
   const writer = yield* Semaphore.make(1)
 
   const opened = sqlite.use((db) => {
@@ -488,11 +492,23 @@ const make = Effect.gen(function* () {
 
     apply: (events: readonly GraphEvent[]) =>
       sqlite
-        .transaction((db) => applyAll(db, events, properties))
-        .pipe(
-          Effect.flatMap((changes) => reactivity.invalidate(toInvalidation(changes))),
-          writer.withPermits(1),
-        ),
+        .transaction((db) => {
+          let edited: (() => BlockEdit) | undefined
+
+          const capture = (read: () => BlockEdit) => {
+            edited = read
+          }
+
+          const changes = applyAll(
+            db,
+            events,
+            properties,
+            events.length === 1 ? capture : undefined,
+          )
+
+          return invalidation(changes, edited)
+        })
+        .pipe(Effect.flatMap(reactivity.invalidate), writer.withPermits(1)),
 
     rebuild: <E, R>(events: Stream.Stream<GraphEvent, E, R>) =>
       Effect.gen(function* () {
@@ -571,6 +587,7 @@ const make = Effect.gen(function* () {
       }).pipe(writer.withPermits(1), Effect.ensuring(reactivity.invalidate([REBUILT]))),
 
     query,
+    watchQuery,
 
     watch: (live: LiveQuery): Stream.Stream<readonly Row[], IndexError> =>
       reactivity.stream([...live.reads, REBUILT], query(live.sql, live.params)),
