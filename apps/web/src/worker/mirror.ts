@@ -62,7 +62,7 @@ export interface Mirror {
   readonly touch: (pages: Iterable<PageId>) => Effect.Effect<void>
   readonly check: (paths?: Iterable<string>) => Effect.Effect<void>
   readonly version: Effect.Effect<Option.Option<MirrorVersion>>
-  readonly fileOf: (page: Page) => Effect.Effect<string>
+  readonly fileOf: (page: Page) => string
   readonly restore: (path: string, text: string) => Effect.Effect<void, StorageFailed>
   readonly forget: Effect.Effect<void>
   readonly idle: Effect.Effect<boolean>
@@ -1122,7 +1122,7 @@ export const openMirror = (deps: MirrorDeps) =>
           yield* wake.open
         }),
       version: store.version,
-      fileOf: (page) => Effect.sync(() => byPage.get(page.id) ?? mirrorPath(page, config)),
+      fileOf: (page) => byPage.get(page.id) ?? mirrorPath(page, config),
       restore: (path, text) =>
         Effect.gen(function* () {
           restoring.add(path)

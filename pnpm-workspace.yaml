@@ -6,6 +6,7 @@ packages:
   - fixtures
   - brand
 allowBuilds:
+  electron-winstaller: false
   lefthook: false
 peerDependencyRules:
   allowedVersions:

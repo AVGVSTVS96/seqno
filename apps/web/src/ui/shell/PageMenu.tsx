@@ -5,6 +5,7 @@ import { logseq } from "@seqno/dom"
 import type { Page } from "@seqno/domain"
 import { hostAtom, pluginCommands, runPageCommand } from "@seqno/plugins"
 import { dispatch, favorites, rightSidebar, toggleFavorite } from "../../atoms.ts"
+import { PageFileActions } from "./Desktop.tsx"
 import { placeAt } from "./BlockMenu.tsx"
 import { DeletePage } from "./DeletePage.tsx"
 import { exported } from "./Export.tsx"
@@ -58,6 +59,7 @@ export const PageMenuItems = ({ page }: { readonly page: Page }) => {
       >
         View page history
       </MenuItem>
+      {window.seqnoDesktop === undefined ? null : <PageFileActions page={page} />}
       <MenuItem onSelect={copyUrl}>Copy page URL</MenuItem>
       {page.name === "contents" ? null : (
         <MenuItem

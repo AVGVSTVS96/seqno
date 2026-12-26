@@ -150,7 +150,7 @@ const inBrowser = (name: string): GraphLocation => ({ _tag: "OpfsGraph", name })
 
 const DemoLocations = Layer.succeed(GraphLocations, {
   recent: Effect.succeed([]),
-  pickFolder: Effect.succeed(inBrowser("notes")),
+  pickFolder: () => Effect.succeed(inBrowser("notes")),
   demo: (name) => Effect.succeed(inBrowser(name)),
   reopen: (name) => Effect.succeed(inBrowser(name)),
   resume: (name) => Effect.succeed(inBrowser(name)),

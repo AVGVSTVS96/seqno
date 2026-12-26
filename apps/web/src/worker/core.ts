@@ -18,7 +18,6 @@ import { SecureRandom } from "effect/crypto"
 import { BlockId, PageId, normalizePageName } from "@seqno/domain"
 import type { Block, Command, Page } from "@seqno/domain"
 import type { BlockHit, GraphPage, Row } from "@seqno/index"
-import { defaultConfig, mirrorPath } from "@seqno/interop"
 import {
   parseDataviewQuery,
   parseLogseqQuery,
@@ -538,7 +537,7 @@ const CoreHandlers = CoreRpcs.toLayer(
       ListPageFiles: (_, { client }) =>
         Effect.flatMap(current(client.id), (session) =>
           Effect.map(session.graph.pages, (pages) =>
-            pages.map((page) => ({ path: mirrorPath(page, defaultConfig), name: page.name })),
+            pages.map((page) => ({ path: session.mirror.fileOf(page), name: page.name })),
           ),
         ),
       WatchAppFiles: (_, { client }) =>
@@ -672,12 +671,8 @@ const pathOf = (session: Session, name: string) =>
     const wanted = normalizePageName(name)
     const page = pages.find((one) => one.name === wanted)
 
-    return page
-  }).pipe(
-    Effect.flatMap((page) =>
-      page === undefined ? Effect.succeed(null) : session.mirror.fileOf(page),
-    ),
-  )
+    return page === undefined ? null : session.mirror.fileOf(page)
+  })
 
 const GitHandlers = GitRpcs.toLayer(
   Effect.gen(function* () {

@@ -1,0 +1,89 @@
+name: desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: "--linux --x64" }
+          - { runner: windows-2025, target: "--win --x64" }
+          - { runner: macos-15, target: "--mac --arm64 --x64" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Verify the release version
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          version=$(node -p 'require("./apps/desktop/package.json").version')
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Build test installers or Linux release
+        if: github.event_name == 'workflow_dispatch' || runner.os == 'Linux'
+        run: pnpm --filter @seqno/desktop package ${{ matrix.target }}
+      - name: Sign and notarize the Mac release
+        if: github.event_name == 'push' && runner.os == 'macOS'
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          test -n "$APPLE_ID" && test -n "$APPLE_TEAM_ID" && test -n "$APPLE_APP_SPECIFIC_PASSWORD" || exit 1
+          pnpm --filter @seqno/desktop package ${{ matrix.target }} --config.forceCodeSigning=true
+      - name: Sign the Windows release
+        if: github.event_name == 'push' && runner.os == 'Windows'
+        env:
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: pnpm --filter @seqno/desktop package ${{ matrix.target }} --config.forceCodeSigning=true
+      - name: Exercise the packaged app on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm --filter @seqno/desktop smoke:packaged
+      - name: Exercise the packaged app
+        if: runner.os != 'Linux'
+        run: pnpm --filter @seqno/desktop smoke:packaged
+      - uses: actions/upload-artifact@v7
+        with:
+          name: seqno-${{ runner.os }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest*.yml
+
+  draft:
+    if: github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: seqno-*
+          merge-multiple: true
+          path: installers
+      - name: Prepare the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd installers
+          test -s latest.yml && test -s latest-mac.yml && test -s latest-linux.yml || exit 1
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes ./*

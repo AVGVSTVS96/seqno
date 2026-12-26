@@ -10,7 +10,12 @@ import { AssetClient, CoreClient } from "@seqno/rpc"
 import type { AppFile, AppFilePath, Asset, GitClient, SkippedFile, SyncAction } from "@seqno/rpc"
 import { assetKey, readConfigFlag, readPropertyConfig } from "@seqno/syntax"
 import { WorkerAssets, WorkerCore, WorkerGit, attachTab } from "./core.ts"
-import { BrowserGraphLocations, DemoGraph, GraphLocations } from "./graph-locations.ts"
+import {
+  BrowserGraphLocations,
+  DemoGraph,
+  DirectoryHandle,
+  GraphLocations,
+} from "./graph-locations.ts"
 
 export type AppServices = CoreClient | GraphLocations
 
@@ -23,7 +28,7 @@ export const appRuntime = Atom.runtime((get) => get(appLayer))
 const pagesKey = pageListKey
 
 export const GraphSource = Schema.TaggedUnion({
-  PickFolder: {},
+  PickFolder: { handle: Schema.optionalKey(DirectoryHandle) },
   Demo: { name: DemoGraph },
   Recent: { name: Schema.NonEmptyString },
   Resume: { name: Schema.NonEmptyString },
@@ -131,6 +136,8 @@ export const graphLocked = Atom.make(Option.none<string>()).pipe(Atom.keepAlive)
 
 export const importReport = Atom.make<readonly SkippedFile[]>([]).pipe(Atom.keepAlive)
 
+export const graphFolder = Atom.make<string | null>(null).pipe(Atom.keepAlive)
+
 export const attemptedGraph = Atom.make<string | null>(null).pipe(Atom.keepAlive)
 
 export const openGraph = appRuntime
@@ -139,7 +146,7 @@ export const openGraph = appRuntime
       const locations = yield* GraphLocations
 
       const location = yield* GraphSource.match(source, {
-        PickFolder: () => locations.pickFolder,
+        PickFolder: ({ handle }) => locations.pickFolder(handle),
         Demo: ({ name }) => locations.demo(name),
         Recent: ({ name }) => locations.reopen(name),
         Resume: ({ name }) => locations.resume(name),
@@ -166,6 +173,7 @@ export const openGraph = appRuntime
       )
 
       const now = yield* Clock.currentTimeMillis
+      get.set(graphFolder, location._tag === "FolderGraph" ? graph : null)
       get.set(importReport, opened.skipped)
 
       if (get.registry.get(remembersGraph)) {

@@ -1,0 +1,33 @@
+appId: com.github.avgvstvs96.seqno
+productName: seqno
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+directories:
+  output: release
+  buildResources: ../../brand/logo
+files:
+  - build/main.js
+  - build/files.js
+  - build/preload.cjs
+  - build/updates.js
+  - dist/**/*
+icon: icon-512.png
+asar: true
+npmRebuild: false
+publish:
+  provider: github
+  owner: AVGVSTVS96
+  repo: seqno
+mac:
+  category: public.app-category.productivity
+  hardenedRuntime: true
+  target: [dmg, zip]
+win:
+  target: [nsis]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+linux:
+  syncDesktopName: true
+  executableName: seqno
+  category: Office
+  target: [AppImage, deb]

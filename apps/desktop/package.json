@@ -1,7 +1,12 @@
 {
   "name": "@seqno/desktop",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
+  "description": "A local-first outliner for Logseq graphs",
+  "homepage": "https://github.com/AVGVSTVS96/seqno",
+  "license": "MIT",
+  "author": "seqno contributors <122117267+AVGVSTVS96@users.noreply.github.com>",
+  "repository": "github:AVGVSTVS96/seqno",
   "type": "module",
   "main": "build/main.js",
   "scripts": {
@@ -9,13 +14,20 @@
     "start": "install-electron && electron .",
     "dev": "pnpm build && pnpm start",
     "smoke": "install-electron && ../../scripts/turn node build/smoke.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "package": "pnpm build && electron-builder --publish never",
+    "smoke:packaged": "node build/smoke.js --packaged"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",
     "@types/node": "24.19.1",
     "electron": "45.8.2",
+    "electron-builder": "26.18.0",
     "typescript": "7.0.2"
   },
+  "desktopName": "seqno.desktop",
   "productName": "seqno"
 }

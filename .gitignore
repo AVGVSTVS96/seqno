@@ -17,3 +17,4 @@ tools/e2e/design-out/
 !fixtures/logseq-plugins/files/**/dist/
 !fixtures/logseq-plugins/files/**/build/
 apps/site/shots/motion/
+apps/desktop/release/

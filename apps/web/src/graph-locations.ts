@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Schema } from "effect"
 
-const DirectoryHandle = Schema.declare(
+export const DirectoryHandle = Schema.declare(
   (input: unknown): input is FileSystemDirectoryHandle =>
     typeof FileSystemDirectoryHandle !== "undefined" && input instanceof FileSystemDirectoryHandle,
 )
@@ -42,7 +42,9 @@ export class GraphLocations extends Context.Service<
   GraphLocations,
   {
     readonly recent: Effect.Effect<readonly GraphLocation[]>
-    readonly pickFolder: Effect.Effect<GraphLocation, GraphNotPicked>
+    readonly pickFolder: (
+      handle?: FileSystemDirectoryHandle,
+    ) => Effect.Effect<GraphLocation, GraphNotPicked>
     readonly demo: (name: DemoGraph) => Effect.Effect<GraphLocation, GraphNotPicked>
     readonly reopen: (name: string) => Effect.Effect<GraphLocation, GraphNotPicked>
     readonly resume: (name: string) => Effect.Effect<GraphLocation, GraphNotPicked>
@@ -149,10 +151,12 @@ export const BrowserGraphLocations = Layer.succeed(GraphLocations, {
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(GraphLocation))),
     Effect.orElseSucceed(() => []),
   ),
-  pickFolder: Effect.tryPromise({
-    try: async () => await window.showDirectoryPicker({ id: "seqno-graph", mode: "readwrite" }),
-    catch: notPicked,
-  }).pipe(Effect.flatMap((handle) => save({ _tag: "FolderGraph", name: handle.name, handle }))),
+  pickFolder: (directory) =>
+    Effect.tryPromise({
+      try: async () =>
+        directory ?? (await window.showDirectoryPicker({ id: "seqno-graph", mode: "readwrite" })),
+      catch: notPicked,
+    }).pipe(Effect.flatMap((handle) => save({ _tag: "FolderGraph", name: handle.name, handle }))),
   demo: (name) =>
     Effect.tryPromise({
       try: async () => {

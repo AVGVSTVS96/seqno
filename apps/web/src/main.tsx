@@ -22,6 +22,7 @@ import { demoGraph } from "./graph-locations.ts"
 import { markLogseqDocument } from "./logseq-document.ts"
 import { router } from "./router.tsx"
 import { startPluginHost } from "./ui/plugins/start.ts"
+import { installDesktop } from "./ui/shell/Desktop.tsx"
 import { notify } from "./ui/shell/Notices.tsx"
 
 const registry = AtomRegistry.make({
@@ -85,6 +86,10 @@ if (starting !== null) {
 
 if (!embedded) {
   startPluginHost(registry, router)
+
+  if (window.seqnoDesktop !== undefined) {
+    installDesktop(registry, router)
+  }
 }
 
 if (embedded) {

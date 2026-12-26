@@ -59,8 +59,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - run: pnpm --filter @seqno/desktop build
-      - run: xvfb-run -a pnpm --filter @seqno/desktop smoke
+      - run: pnpm --filter @seqno/desktop package --dir
+      - run: xvfb-run -a pnpm --filter @seqno/desktop smoke:packaged
 
   bench:
     needs: changes

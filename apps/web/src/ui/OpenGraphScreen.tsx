@@ -276,7 +276,8 @@ export const GraphChooser = () => {
             >
               Open a folder
             </button>{" "}
-            instead. seqno writes its edit log next to your files.
+            {window.seqnoDesktop === undefined ? "instead." : "or drop it here."} seqno writes its
+            edit log next to your files.
           </p>
         ) : null}
         <RecentGraphs disabled={opening} />
