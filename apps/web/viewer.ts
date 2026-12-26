@@ -5,7 +5,7 @@ import type { ServerResponse } from "node:http"
 import { build } from "vite"
 import type { Connect, Plugin, Rolldown } from "vite"
 
-const root = new URL(".", import.meta.url).pathname
+const root = import.meta.dirname
 
 export const viewerFolder = "publish"
 

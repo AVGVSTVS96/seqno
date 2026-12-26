@@ -1,19 +1,19 @@
 import { createHash } from "node:crypto"
 import { readdir, readFile } from "node:fs/promises"
-import { relative } from "node:path"
-import { transformWithOxc } from "vite"
+import { join, relative } from "node:path"
+import { normalizePath, transformWithOxc } from "vite"
 import type { Plugin } from "vite"
 
 const mirror = "https://pub-80f42b85b62c40219354a834fcf2bbfa.r2.dev"
 
-const source = new URL("sw/sw.ts", import.meta.url).pathname
+const source = join(import.meta.dirname, "sw", "sw.ts")
 
 const precached = (file: string) => !/\.(?:map|ttf|woff)$/u.test(file)
 
 const filesIn = async (folder: string) =>
   (await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []))
     .filter((entry) => entry.isFile())
-    .map((entry) => relative(folder, `${entry.parentPath}/${entry.name}`))
+    .map((entry) => normalizePath(relative(folder, `${entry.parentPath}/${entry.name}`)))
 
 export const offline = (): Plugin => ({
   name: "seqno-offline",

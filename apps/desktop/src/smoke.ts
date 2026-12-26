@@ -82,6 +82,7 @@ const nativeFiles = async (app: ElectronApplication, page: Page) => {
 
   await drop(page, graph)
   await expect(page.locator(".graph-switcher-trigger")).toContainText("Daily notes")
+  await expect(page.getByRole("article").first()).toBeVisible()
   await page.goto("seqno://app/page/work")
 
   const first = page.getByRole("treeitem").first()
