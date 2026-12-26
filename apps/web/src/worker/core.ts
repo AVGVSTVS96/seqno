@@ -429,9 +429,15 @@ const pageChanges = (session: Session, pageId: PageId) =>
     Stream.as(undefined),
   )
 
+const afterIndex =
+  (following: Sessions["Service"]["following"]) =>
+  <A, E>(client: number, watch: (session: Session) => Stream.Stream<A, E>) =>
+    following(client, (session) => Stream.unwrap(Effect.map(session.indexed, () => watch(session))))
+
 const CoreHandlers = CoreRpcs.toLayer(
   Effect.gen(function* () {
     const { attach, open, current, following } = yield* Sessions
+    const indexed = afterIndex(following)
     const places = yield* GraphPlaces
 
     const dispatchAll = (client: number, commands: readonly Command[], seq?: number) =>
@@ -519,9 +525,9 @@ const CoreHandlers = CoreRpcs.toLayer(
       CheckFiles: (_, { client }) =>
         Effect.flatMap(current(client.id), (session) => session.mirror.check()),
       WatchBlockRefCounts: (_, { client }) =>
-        following(client.id, (session) => Stream.orDie(session.index.watchBlockRefCounts)),
+        indexed(client.id, (session) => Stream.orDie(session.index.watchBlockRefCounts)),
       WatchBlockReferences: ({ uuid }, { client }) =>
-        following(client.id, (session) =>
+        indexed(client.id, (session) =>
           session.index.watchBlockReferences(uuid).pipe(
             Stream.orDie,
             Stream.mapEffect((hits) => session.blocks(hits.map((hit) => hit.blockId))),
@@ -554,6 +560,8 @@ const CoreHandlers = CoreRpcs.toLayer(
       Search: ({ text, pageId, code }, { client }) =>
         Effect.gen(function* () {
           const session = yield* current(client.id)
+
+          yield* session.indexed
 
           const hits = yield* Effect.orDie(
             session.index.search(
@@ -593,25 +601,27 @@ const PageHandlers = PageRpcs.toLayer(
   Effect.gen(function* () {
     const { current, following } = yield* Sessions
 
+    const indexed = afterIndex(following)
+
     return PageRpcs.of({
       WatchReferences: ({ pageId }, { client }) =>
-        following(client.id, (session) =>
+        indexed(client.id, (session) =>
           session.index.watchBacklinks(pageId).pipe(Stream.map(referencesOf), Stream.orDie),
         ),
       WatchNameReferences: ({ name }, { client }) =>
-        following(client.id, (session) =>
+        indexed(client.id, (session) =>
           session.index.watchBacklinksToName(name).pipe(Stream.map(referencesOf), Stream.orDie),
         ),
       WatchUnlinkedReferences: ({ pageId }, { client }) =>
-        following(client.id, (session) =>
+        indexed(client.id, (session) =>
           session.index
             .watchUnlinkedReferences(pageId)
             .pipe(Stream.map(referencesOf), Stream.orDie),
         ),
       WatchPageStats: (_, { client }) =>
-        following(client.id, (session) => Stream.orDie(session.index.watchPageStats)),
+        indexed(client.id, (session) => Stream.orDie(session.index.watchPageStats)),
       WatchReferencedPages: (_, { client }) =>
-        following(client.id, (session) =>
+        indexed(client.id, (session) =>
           session.index.watchReferencedPages.pipe(
             Stream.map((pages) =>
               pages.map((page) => ({
@@ -623,7 +633,7 @@ const PageHandlers = PageRpcs.toLayer(
           ),
         ),
       WatchPagesGraph: (_, { client }) =>
-        following(client.id, (session) =>
+        indexed(client.id, (session) =>
           session.index.watchPagesGraph.pipe(
             Stream.map(({ pages, links }) => ({ nodes: pages.map(graphNodeOf), links })),
             Stream.orDie,

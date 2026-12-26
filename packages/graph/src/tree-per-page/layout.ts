@@ -198,14 +198,14 @@ export const listPages = (dir: Directory): Listing => {
   return { live, merged, trashed, titled }
 }
 
-export const resolvePage = (listing: Listing, page: PageId): Option.Option<PageId> => {
+export const mergeDestination = (listing: Listing, page: PageId): Option.Option<PageId> => {
   let at = page
 
   for (let steps = 0; steps <= listing.merged.size; steps++) {
     const into = listing.merged.get(at)
 
     if (into === undefined) {
-      return listing.live.has(at) ? Option.some(at) : Option.none()
+      return Option.some(at)
     }
 
     at = into
@@ -213,6 +213,9 @@ export const resolvePage = (listing: Listing, page: PageId): Option.Option<PageI
 
   return Option.none()
 }
+
+export const resolvePage = (listing: Listing, page: PageId): Option.Option<PageId> =>
+  Option.filter(mergeDestination(listing, page), (at) => listing.live.has(at))
 
 export const feeding = (listing: Listing, page: PageId): readonly PageId[] =>
   [...listing.merged.keys()].filter((from) => {

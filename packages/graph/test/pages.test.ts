@@ -55,6 +55,30 @@ const moveTo = (graph: Opened, blockId: BlockId, after: BlockId) =>
   graph.dispatch({ _tag: "MoveBlocks", blockIds: [blockId], parentId: null, after })
 
 describe.runIf(format === "v2")("pages in their own trees", () => {
+  it.effect("undoing a move to a different page keeps both sides of a concurrent parent swap", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { left, right, x, y, a, b, yy } = yield* twoDevices
+        yield* left.dispatch({ _tag: "SetCollapsed", blockId: b, collapsed: true })
+        yield* left.dispatch({ _tag: "MoveBlocks", blockIds: [b], parentId: a })
+        yield* right.dispatch({ _tag: "MoveBlocks", blockIds: [a], parentId: b })
+        yield* moveTo(left, b, yy)
+        yield* left.dispatch({ _tag: "Undo" })
+        yield* sync(left, right)
+
+        for (const graph of [left, right]) {
+          assert.deepStrictEqual(
+            (yield* graph.page(x.pageId)).blocks.map((block) => block.text).toSorted(),
+            ["a", "b", "b1", "c"],
+          )
+          assert.deepStrictEqual(yield* pageOf(graph, y.pageId), ["y"])
+        }
+
+        assert.deepStrictEqual(yield* view(left), yield* view(right))
+      }),
+    ),
+  )
+
   it.effect("today's journal from two devices lands in one tree", () =>
     Effect.scoped(
       Effect.gen(function* () {

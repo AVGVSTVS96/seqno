@@ -143,6 +143,31 @@ describe("a block stamped before 1970 by a wrong clock", () => {
 })
 
 describe("two pages with one name", () => {
+  it.effect("a page merged into a concurrently deleted page keeps the unseen outline", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { winner, first, second, winnerGraph, loserGraph } = yield* sameNamePages
+        const created = yield* flushed(winnerGraph)
+        yield* winnerGraph.dispatch({ _tag: "DeletePage", pageId: winner.pageId })
+        yield* loserGraph.merge(created)
+        const deleted = yield* flushed(winnerGraph)
+        const joined = yield* flushed(loserGraph)
+
+        yield* winnerGraph.merge(joined)
+        yield* loserGraph.merge(deleted)
+        yield* winnerGraph.merge(yield* flushed(loserGraph))
+        yield* loserGraph.merge(yield* flushed(winnerGraph))
+        assert.deepStrictEqual(outline(yield* winnerGraph.page(winner.pageId)), [first, second])
+        assert.deepStrictEqual(outline(yield* loserGraph.page(winner.pageId)), [first, second])
+
+        yield* winnerGraph.dispatch({ _tag: "DeletePage", pageId: winner.pageId })
+        yield* loserGraph.merge(yield* flushed(winnerGraph))
+        assert.deepStrictEqual(yield* winnerGraph.pages, [])
+        assert.deepStrictEqual(yield* loserGraph.pages, [])
+      }),
+    ),
+  )
+
   it.effect("merge into the older page on every device, blocks of both in order", () =>
     Effect.scoped(
       Effect.gen(function* () {

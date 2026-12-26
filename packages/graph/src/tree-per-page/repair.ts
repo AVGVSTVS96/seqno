@@ -20,7 +20,7 @@ import {
   ensurePageData,
   pageOfTree,
   parseKey,
-  resolvePage,
+  mergeDestination,
   spotOf,
 } from "./layout.ts"
 import type { Spot } from "./layout.ts"
@@ -175,13 +175,13 @@ const chainOf = (trees: Trees, spot: Spot): Option.Option<Chain> => {
     const parent = at.node.parent()
 
     if (parent === undefined) {
-      const { trashed } = trees.listing()
+      const listing = trees.listing()
 
-      if (Option.isSome(resolvePage(trees.listing(), at.page)) || !trashed.has(at.page)) {
-        return Option.none()
-      }
+      const page = Option.filter(mergeDestination(listing, at.page), (id) =>
+        listing.trashed.has(id),
+      )
 
-      return Option.some({ units, end: { _tag: "Page", page: at.page } })
+      return Option.map(page, (id): Chain => ({ units, end: { _tag: "Page", page: id } }))
     }
 
     const above = spotOf(at.page, parent)
@@ -253,29 +253,32 @@ const rescue = (
   const tree = trees.tree(k.page)
   const missed = (unit: Unit) => unseenBy(doc, unseen, nodesOf(unit), by)
 
-  if (missed({ home: homeOf(trees, k), at: k })) {
-    const to = Option.orElse(lastPlacement(doc, tree, unseen, k.node, by), () => wasOf(k.node))
-
-    return Option.match(
-      Option.filter(to, (spot) => usable(tree, spot)),
-      {
-        onNone: () => [],
-        onSome: (spot) => [
-          {
-            node: k.node,
-            spot,
-            path: [],
-            put: (index: number) => moveUnder(tree, k.node, spot.parent, index),
-          },
-        ],
-      },
-    )
-  }
+  const safe = (spot: Place) =>
+    leadsTo(trees, k, spot) ? { parent: undefined, index: spot.index } : spot
 
   const was = Option.map(
     Option.filter(wasOf(k.node), (spot) => usable(tree, spot)),
-    (spot) => (leadsTo(trees, k, spot) ? { parent: undefined, index: spot.index } : spot),
+    safe,
   )
+
+  if (missed({ home: homeOf(trees, k), at: k })) {
+    const to = Option.orElse(
+      Option.map(lastPlacement(doc, tree, unseen, k.node, by), safe),
+      () => was,
+    )
+
+    return Option.match(to, {
+      onNone: () => [],
+      onSome: (spot) => [
+        {
+          node: k.node,
+          spot,
+          path: [],
+          put: (index: number) => moveUnder(tree, k.node, spot.parent, index),
+        },
+      ],
+    })
+  }
 
   if (Option.isNone(was)) {
     return []
