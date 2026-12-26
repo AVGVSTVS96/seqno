@@ -653,3 +653,76 @@ test("local cleanup is explicit and a newly discovered device disables it", asyn
   await remove.click()
   await expect(devices.getByRole("button", { name: "Restore device" })).toBeVisible()
 })
+
+test("reopening finishes an interrupted update from the browser recovery copy", async ({
+  page,
+}) => {
+  await openFolder(page, og)
+  const device = (await seenName(page)).replace(/\.json$/u, "")
+  const before = new Set(Object.keys(await opfsFiles(page, ogFolder)))
+  await typeInJournal(page, "!")
+  await expect(page.locator("[data-save-state]")).toHaveAttribute("data-save-state", "saved")
+  await page.goto("/favicon.svg")
+  await expect
+    .poll(
+      async () =>
+        await page.evaluate(async () =>
+          (await navigator.locks.query()).held?.some(
+            (lock) => lock.name?.startsWith("seqno/graph/") === true,
+          ),
+        ),
+    )
+    .toBe(false)
+
+  const update = Object.keys(await opfsFiles(page, ogFolder)).find(
+    (name) => name.startsWith(`updates/${device}/`) && !before.has(name),
+  )
+
+  if (update === undefined) {
+    throw new Error("the edit did not write an update")
+  }
+
+  await page.evaluate(
+    async ({ root, path, owner }) => {
+      const folder = await root.reduce(
+        async (parent, name) => await (await parent).getDirectoryHandle(name),
+        navigator.storage.getDirectory(),
+      )
+
+      const updates = await (await folder.getDirectoryHandle("updates")).getDirectoryHandle(owner)
+      const target = await updates.getFileHandle(path.slice(path.lastIndexOf("/") + 1))
+      const bytes = new Blob([await (await target.getFile()).arrayBuffer()])
+      const id = crypto.randomUUID()
+
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const opening = indexedDB.open("seqno-mirror")
+        opening.addEventListener("success", () => {
+          resolve(opening.result)
+        })
+        opening.addEventListener("error", () => {
+          reject(opening.error ?? new Error("open failed"))
+        })
+      })
+
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("versions", "readwrite")
+        tx.objectStore("versions").put({ id, folder, bytes }, ["pending", owner, id])
+        tx.addEventListener("complete", () => {
+          resolve()
+        })
+        tx.addEventListener("abort", () => {
+          reject(tx.error ?? new Error("commit failed"))
+        })
+      })
+      db.close()
+      await (await target.createWritable()).close()
+    },
+    { root: ogFolder, path: update, owner: device },
+  )
+
+  await page.goto("/")
+  await expect(todayOn(page)).toBeVisible()
+  const day = await openPage(page, "Mar 9th, 2025")
+  await expect(day.getByRole("treeitem").first()).toContainText("Alpha Project!")
+  expect((await opfsFiles(page, ogFolder))[update]?.length).toBeGreaterThan(0)
+})

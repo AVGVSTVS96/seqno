@@ -1,4 +1,7 @@
-import { Effect, Option, Schema } from "effect"
+import { Cause, Effect, Option, Schema } from "effect"
+import type { DeviceId } from "@seqno/domain"
+import type { PendingUpdate } from "@seqno/vault"
+import { StorageFailed } from "@seqno/vault"
 import { BlockId, PageId } from "@seqno/domain"
 import { SkippedFile } from "@seqno/rpc"
 
@@ -235,3 +238,69 @@ export const indexedDbMirrorStore = (graph: string): MirrorStore => ({
     })
   }),
 })
+
+const journaled = <A, E>(work: Effect.Effect<A, E>) =>
+  Effect.catchCause(work, (cause) =>
+    Effect.fail(
+      new StorageFailed({
+        path: "pending update",
+        reason: `Could not access this browser's recovery copy. ${String(Cause.squash(cause))}`,
+      }),
+    ),
+  )
+
+export const pendingUpdate =
+  (folder: FileSystemDirectoryHandle) =>
+  (device: DeviceId): PendingUpdate => {
+    const decode = Schema.decodeUnknownEffect(
+      Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          folder: Schema.instanceOf(FileSystemDirectoryHandle),
+          bytes: Schema.instanceOf(Blob),
+        }),
+      ),
+    )
+
+    let id: string = crypto.randomUUID()
+    const key = () => ["pending", device, id]
+
+    return {
+      read: journaled(
+        Effect.gen(function* () {
+          const range = IDBKeyRange.bound(["pending", device], ["pending", device, []])
+          const rows = yield* decode(yield* read("versions", (store) => store.getAll(range)))
+
+          for (const row of rows) {
+            if (yield* Effect.promise(async () => await folder.isSameEntry(row.folder))) {
+              id = row.id
+
+              return Option.some(
+                yield* Effect.promise(async () => new Uint8Array(await row.bytes.arrayBuffer())),
+              )
+            }
+          }
+
+          return Option.none()
+        }),
+      ),
+      keep: (bytes) =>
+        journaled(
+          write(["versions"], (tx, done) => {
+            const data =
+              bytes.buffer instanceof ArrayBuffer
+                ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+                : new Uint8Array(bytes)
+
+            tx.objectStore("versions").put({ id, folder, bytes: new Blob([data]) }, key())
+            done()
+          }),
+        ),
+      clear: journaled(
+        write(["versions"], (tx, done) => {
+          tx.objectStore("versions").delete(key())
+          done()
+        }),
+      ),
+    }
+  }

@@ -783,9 +783,14 @@ describe("the core worker on the real graph, vault and index", () => {
           const duplicates = {
             path: "pages/garden.md",
             reason: "has the same page name as an earlier file: garden",
+            copy: "Page" as const,
           }
 
-          const unsupported = { path: "pages/notes.txt", reason: "isn't a Markdown or Org page" }
+          const unsupported = {
+            path: "pages/notes.txt",
+            reason: "isn't a Markdown or Org page",
+            copy: "Text" as const,
+          }
 
           const open = Effect.scoped(
             Effect.gen(function* () {
@@ -821,6 +826,48 @@ describe("the core worker on the real graph, vault and index", () => {
             await rename(join(root, "pages", "garden.md"), join(root, "pages", "Orchard.md"))
           })
           assert.deepStrictEqual(yield* open, [])
+        }),
+      ),
+  )
+
+  it.effect(
+    "a skipped page and a text file can be recovered once without changing their sources",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* emptyFolder
+          const storage = nodeStorage(root)
+          const duplicate = "pages/garden.md"
+          const text = "pages/plain.txt"
+          const original = "title:: Garden\n- pears\n  - green"
+          yield* storage.write("pages/Garden.md", new TextEncoder().encode("- apples"))
+          yield* storage.write(duplicate, new TextEncoder().encode(original))
+          yield* storage.write(text, new TextEncoder().encode("two\nlines"))
+          const core = yield* coreOn(root)
+          yield* core.OpenGraph({ graph: "og" })
+
+          const copy = (path: string) =>
+            core.ChangeSync({ action: { _tag: "RecoverImport", path } })
+
+          yield* copy("pages/Garden.md")
+          yield* copy(duplicate)
+          yield* copy(duplicate)
+          yield* copy(text)
+          const status = Option.getOrThrow(yield* Stream.runHead(core.WatchSync()))
+          assert.deepStrictEqual([status.problem, status.skipped], [null, []])
+          const pages = yield* core.GetPages()
+          const tree = yield* core.GetPage({ pageId: named(pages, "Garden (recovered)").id })
+          const plain = yield* core.GetPage({ pageId: named(pages, "plain (recovered)").id })
+          const apple = yield* core.GetPage({ pageId: named(pages, "Garden").id })
+          assert.deepStrictEqual(
+            tree.blocks.map((block) => block.text),
+            ["pears", "green"],
+          )
+          assert.strictEqual(tree.blocks[1]?.parentId, tree.blocks[0]?.id)
+          assert.strictEqual(plain.blocks[0]?.text, "two\nlines")
+          assert.strictEqual(apple.blocks[0]?.text, "apples")
+          assert.strictEqual(new TextDecoder().decode(yield* storage.read(duplicate)), original)
+          assert.strictEqual(new TextDecoder().decode(yield* storage.read(text)), "two\nlines")
         }),
       ),
   )

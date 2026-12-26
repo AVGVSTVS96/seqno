@@ -1,4 +1,4 @@
-import { fixtureGraph, removeOpfsEntry, seedOpfs, writeOpfsFile } from "../src/opfs.ts"
+import { fixtureGraph, opfsFile, removeOpfsEntry, seedOpfs, writeOpfsFile } from "../src/opfs.ts"
 import { expect, test } from "../src/test.ts"
 
 test("the import lists the files it left out or changed until you close it", async ({
@@ -33,4 +33,36 @@ test("the import lists only unresolved files after reopening", async ({ page, se
   await page.reload()
   await expect(page.getByRole("article").first()).toBeVisible()
   await expect(report).toHaveCount(0)
+})
+
+test("importing a copy keeps both pages and leaves the skipped file intact", async ({
+  page,
+  seqno,
+}) => {
+  const folder = ["graphs", "demo"]
+  await seedOpfs(page, fixtureGraph("graphs/duplicated-block-ids"), folder)
+  const path = "pages/second.md"
+  const text = "title:: duplicated-ids\n- Saved from the second file"
+  await writeOpfsFile(page, folder, path, text)
+  await seqno.openDemoGraph()
+  await page.getByRole("button", { name: "Review skipped files" }).click()
+  const settings = page.getByRole("dialog", { name: "Settings" })
+  await settings.getByRole("button", { name: "Import a copy" }).click()
+  await expect(settings).toContainText("Created duplicated-ids (recovered)")
+  await seqno.saved()
+  await page.reload()
+  await expect(page.getByRole("article").first()).toBeVisible()
+  await expect(page.getByRole("button", { name: "Review skipped files" })).toHaveCount(0)
+  expect((await opfsFile(page, folder, path))?.text).toBe(text)
+  await page.getByRole("button", { name: "Search", exact: true }).click()
+  await page
+    .getByRole("searchbox", { name: "Search", exact: true })
+    .fill("duplicated-ids (recovered)")
+  await page
+    .getByRole("listbox", { name: "Nodes" })
+    .getByRole("option", { name: "duplicated-ids (recovered)", exact: true })
+    .click()
+  await expect(
+    page.getByRole("treeitem").filter({ hasText: "Saved from the second file" }),
+  ).toBeVisible()
 })

@@ -9,7 +9,7 @@ import { demoGraph } from "./demo.ts"
 import { developerGraph } from "./developer.ts"
 import { journalDayOf } from "./journal.ts"
 import type { Layout } from "./layout.ts"
-import { indexedDbMirrorStore } from "./mirror-store.ts"
+import { indexedDbMirrorStore, pendingUpdate } from "./mirror-store.ts"
 import { GraphLocation, GraphLocations } from "./locations.ts"
 import { Device, GraphPlaces, Identity } from "./place.ts"
 import type { IndexFile, Starter, StarterFile } from "./place.ts"
@@ -163,6 +163,7 @@ export const BrowserGraphPlaces = Layer.effect(
             }),
             ({ handle, layout, synced, starter, ownGit }) => ({
               storage: directoryStorage(handle),
+              pending: synced ? pendingUpdate(handle) : undefined,
               file: directoryFile(handle),
               changed: directoryChanges(handle),
               layout,

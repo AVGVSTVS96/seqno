@@ -130,7 +130,10 @@ export const Devices = () => {
   const status = useSync()
   const change = useAtomSet(changeSync)
 
-  if (status === null || status.members.length === 0) {
+  if (
+    status === null ||
+    (status.members.length === 0 && status.skipped.length === 0 && status.recovered === null)
+  ) {
     return null
   }
 
@@ -156,6 +159,32 @@ export const Devices = () => {
           ) : null}
         </div>
       )}
+      {status.skipped.length === 0 ? null : (
+        <>
+          <h3>Skipped files</h3>
+          <p>Import a copy to make a separate page and leave the original file unchanged.</p>
+          {status.skipped.map((file) => (
+            <div className="graph-device" key={file.path}>
+              <div>
+                <code>{file.path}</code>
+                {file.reason}
+              </div>
+              {file.copy === undefined ? null : (
+                <button
+                  type="button"
+                  className="button-secondary"
+                  onClick={() => {
+                    change({ _tag: "RecoverImport", path: file.path })
+                  }}
+                >
+                  Import a copy
+                </button>
+              )}
+            </div>
+          ))}
+        </>
+      )}
+      {status.recovered === null ? null : <p role="status">Created {status.recovered}</p>}
       {status.members.map((member) => (
         <div className="graph-device" key={member.device}>
           <div>

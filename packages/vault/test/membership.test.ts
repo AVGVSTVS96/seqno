@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Option } from "effect"
+import type { PendingUpdate } from "@seqno/vault"
 import { Storage, StorageFailed, makeFakeCloud } from "@seqno/vault"
 import { deviceId, openDevice } from "./device.ts"
 
@@ -165,3 +166,68 @@ it.effect("a truncated local snapshot cannot authorize deletion of the original 
     assert.strictEqual(again.text(), "ab")
   }),
 )
+
+for (const interrupted of ["empty", "written"] as const) {
+  it.effect(`recovers a pending update after a crash with an ${interrupted} target`, () =>
+    Effect.gen(function* () {
+      const { cloud } = folder()
+      const disk = yield* Effect.provide(Storage, cloud.layer("mac"))
+      let staged = Option.none<Uint8Array>()
+
+      const pending: PendingUpdate = {
+        read: Effect.sync(() => staged),
+        keep: (bytes) =>
+          Effect.sync(() => {
+            staged = Option.some(bytes)
+          }),
+        clear: Effect.sync(() => {
+          staged = Option.none()
+        }),
+      }
+
+      const stopped = Layer.succeed(Storage, {
+        ...disk,
+        write: (path, bytes) =>
+          Effect.andThen(
+            disk.write(path, interrupted === "empty" ? new Uint8Array() : bytes),
+            Effect.fail(new StorageFailed({ path, reason: "terminated" })),
+          ),
+      })
+
+      const first = yield* openDevice({
+        id: "mac",
+        peer: "1",
+        members: "discover",
+        storage: stopped,
+        pending,
+      })
+
+      yield* Effect.flip(first.type("unfinished"))
+
+      const again = yield* openDevice({
+        id: "mac",
+        peer: "2",
+        members: "discover",
+        storage: cloud.layer("mac"),
+        pending,
+      })
+
+      yield* again.vault.recover
+      yield* again.sync
+      assert.strictEqual(again.text(), "unfinished")
+      assert.isTrue(Option.isNone(yield* pending.read))
+      yield* again.type(" draft")
+      cloud.settle()
+
+      const other = yield* openDevice({
+        id: "phone",
+        peer: "3",
+        members: "discover",
+        storage: cloud.layer("phone"),
+      })
+
+      yield* other.sync
+      assert.strictEqual(other.text(), "unfinished draft")
+    }),
+  )
+}

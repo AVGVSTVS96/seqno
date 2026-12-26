@@ -1,4 +1,10 @@
-import { RegistryContext, useAtom, useAtomMount, useAtomValue } from "@effect/atom-react"
+import {
+  RegistryContext,
+  useAtom,
+  useAtomMount,
+  useAtomSet,
+  useAtomValue,
+} from "@effect/atom-react"
 import { cancelChecking, updatesChecking } from "@seqno/plugins"
 import { importReport, mirrorReportClosed, mirrorStatus, pagesMadeElsewhere } from "../../atoms.ts"
 import { IconAlertCircle, IconLoader2, IconX } from "@tabler/icons-react"
@@ -7,6 +13,8 @@ import { Option } from "effect"
 import { AsyncResult, Atom } from "effect/reactivity"
 import type { AtomRegistry } from "effect/reactivity"
 import { logseq, names } from "@seqno/dom"
+import { settingsDialogId, settingsTab } from "./state.ts"
+import { openDialog } from "./popover.tsx"
 import { HistoryNotice } from "./Devices.tsx"
 
 interface Notice {
@@ -36,6 +44,7 @@ const files = (count: number) => (count === 1 ? "1 file" : `${count} files`)
 
 const ImportReport = () => {
   const [skipped, setSkipped] = useAtom(importReport)
+  const setTab = useAtomSet(settingsTab)
 
   if (skipped.length === 0) {
     return null
@@ -55,6 +64,19 @@ const ImportReport = () => {
             </li>
           ))}
         </ul>
+        {skipped.some((file) => file.copy !== undefined) ? (
+          <button
+            type="button"
+            className="button-secondary"
+            onClick={() => {
+              setTab("version-control")
+              openDialog(settingsDialogId)
+              setSkipped([])
+            }}
+          >
+            Review skipped files
+          </button>
+        ) : null}
       </div>
       <button
         type="button"

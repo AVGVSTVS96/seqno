@@ -216,6 +216,8 @@ On the 10-year graph a cursor resolves in 0.06 ms while its character exists and
 
 **Why.** The timer meant an edit waited up to 250 ms before anything tried to write it. When the last tab closes, Chrome ends the SharedWorker, and that wait was often longer than the worker had left. Saving on the edit itself leaves only the write. Failures used to be logged inside the worker, where nobody sees them.
 
+For picked folders the browser records a pending update in IndexedDB before starting the folder write. A successful write clears the record. On restart the worker matches the device and the actual directory handle, validates the update, then completes an absent or empty file or accepts an identical one. Two folders with the same name do not share recovery copies. The saved indicator still waits for the folder write.
+
 The saver retries on failure, with a delay up to 30 seconds or immediately on another edit. It retries the exact bytes before exporting any later edits. A matching file counts as saved even if the first attempt lost its acknowledgment. A different nonempty file is never overwritten. When all history is missing or unreadable, opening fails before importing the page files or creating today’s journal.
 
 **Cost.** A synced device can still write a file per keystroke. A crash can lose edits that never reached storage.

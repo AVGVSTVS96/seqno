@@ -54,6 +54,7 @@ import type { SaveLog } from "./saving.ts"
 import { openWriters, outweighed, staleSince } from "./writer.ts"
 import { Device, layerFolder } from "./place.ts"
 import type { GraphPlace, Starter } from "./place.ts"
+import { recoverPage } from "./recover-page.ts"
 import { hasReason } from "./reason.ts"
 
 export interface Committed {
@@ -93,11 +94,16 @@ export interface Session {
 const skippedFile = ImportIssue.match({
   NotDownloaded: ({ path }) => ({ path, reason: "isn't downloaded from iCloud yet" }),
   Unreadable: ({ path, reason }) => ({ path, reason: `couldn't be read: ${reason}` }),
-  Unsupported: ({ path }) => ({ path, reason: "isn't a Markdown or Org page" }),
-  DuplicatePage: ({ path, name }) => ({
-    path,
-    reason: `has the same page name as an earlier file: ${name}`,
-  }),
+  Unsupported: ({ path }) => {
+    const file = { path, reason: "isn't a Markdown or Org page" }
+
+    return /\.txt$/iu.test(path) ? { ...file, copy: "Text" as const } : file
+  },
+  DuplicatePage: ({ path, name }) => {
+    const file = { path, reason: `has the same page name as an earlier file: ${name}` }
+
+    return /\.(md|markdown|org)$/iu.test(path) ? { ...file, copy: "Page" as const } : file
+  },
   DuplicateBlockId: ({ path, id }) => ({
     path,
     reason: `repeats the block id ${id}, so that block got a new one`,
@@ -275,6 +281,7 @@ export const openSession = (place: GraphPlace) =>
         device,
         formerPeers,
         synced: place.synced,
+        pending: place.pending?.(device),
         members: place.synced ? "discover" : [device],
         compactAfterFiles: 100,
         compactEvery: place.synced ? "1 hour" : 0,
@@ -635,11 +642,13 @@ export const openSession = (place: GraphPlace) =>
     })
 
     const gaveWay = yield* Latch.make(false)
-    const synced = yield* vault.sync(replica)
+    yield* vault.recover
+    let synced = yield* vault.sync(replica)
 
     if (
-      (yield* graph.version).size === 0 &&
-      (synced.waiting.length > 0 || synced.unread > 0 || synced.behind)
+      synced.missingHistory ||
+      ((yield* graph.version).size === 0 &&
+        (synced.waiting.length > 0 || synced.unread > 0 || synced.behind))
     ) {
       const path = synced.waiting[0] ?? "seen"
 
@@ -678,8 +687,16 @@ export const openSession = (place: GraphPlace) =>
     )
     yield* save
 
+    if (place.synced && importedFiles !== undefined) {
+      synced = yield* vault.sync(replica)
+      yield* writers.heard(synced, yield* lineage)
+    }
+
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(unsaved.await, saveNow)))
     const mayWrite = Effect.map(SubscriptionRef.get(writers.state), (state) => state.mayWrite)
+
+    let skipped = yield* pendingImports(place)
+    let recovered: string | null = null
 
     const statusOf = (report: SyncReport) =>
       Effect.gen(function* () {
@@ -713,6 +730,8 @@ export const openSession = (place: GraphPlace) =>
           })),
           lineage: yield* lineage,
           alternatives: report.foreignRoots,
+          skipped,
+          recovered,
           localOnly: report.localOnly,
           updates: report.updates,
           unconfirmed: report.unconfirmed,
@@ -839,6 +858,11 @@ export const openSession = (place: GraphPlace) =>
 
         yield* writers.mirrorVersion(yield* place.mirrorStore.version)
         const report = yield* vault.sync(replica, change)
+
+        if (skipped.length > 0) {
+          skipped = yield* pendingImports(place)
+        }
+
         const status = yield* statusOf(report)
 
         if (JSON.stringify(yield* SubscriptionRef.get(syncStatus)) !== JSON.stringify(status)) {
@@ -882,9 +906,38 @@ export const openSession = (place: GraphPlace) =>
         yield* mirrored.mirror.check([])
       })
 
-    const runSync = (change?: VaultChange) =>
+    const recoverImport = (path: string) =>
+      Effect.gen(function* () {
+        const files = yield* pendingImports(place)
+        const file = files.find((one) => one.path === path)
+
+        if (file === undefined || recording.switching) {
+          return
+        }
+
+        const page = yield* recoverPage(
+          place,
+          config,
+          mirrorDeps.syntax,
+          file,
+          yield* graph.pages,
+        ).pipe(Effect.provideService(SecureRandom.SecureRandom, crypto))
+
+        yield* record(graph.load([page]))
+        yield* save
+        skipped = files.filter((one) => one.path !== path)
+        yield* place.mirrorStore.setSkipped(skipped)
+        recovered = page.page.title
+      })
+
+    const runSync = (
+      change?: VaultChange | { readonly _tag: "RecoverImport"; readonly path: string },
+    ) =>
       syncing.withPermits(1)(
-        syncOnce(change).pipe(
+        (change?._tag === "RecoverImport"
+          ? Effect.andThen(recoverImport(change.path), syncOnce())
+          : syncOnce(change)
+        ).pipe(
           Effect.catchCause((cause) =>
             SubscriptionRef.update(syncStatus, (status) => ({
               ...status,

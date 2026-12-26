@@ -22,7 +22,11 @@ import {
   WhiteboardUnreadable,
 } from "./errors.ts"
 
-export const SkippedFile = Schema.Struct({ path: Schema.String, reason: Schema.String })
+export const SkippedFile = Schema.Struct({
+  path: Schema.String,
+  reason: Schema.String,
+  copy: Schema.optionalKey(Schema.Literals(["Page", "Text"])),
+})
 
 export type SkippedFile = typeof SkippedFile.Type
 
@@ -262,6 +266,8 @@ export const SyncStatus = Schema.Struct({
   unconfirmed: Schema.Int,
   lineage: Schema.NullOr(Schema.String),
   alternatives: Schema.Array(Schema.String),
+  skipped: Schema.Array(SkippedFile),
+  recovered: Schema.NullOr(Schema.String),
   backup: Schema.NullOr(Schema.String),
   waiting: Schema.Array(Schema.String),
   problem: Schema.NullOr(Schema.String),
@@ -274,6 +280,7 @@ export const SyncAction = Schema.TaggedUnion({
   SetLocalOnly: { enabled: Schema.Boolean },
   KeepHistory: { root: Schema.String, other: Schema.Array(Schema.String) },
   RetrySync: {},
+  RecoverImport: { path: Schema.String },
 })
 
 export type SyncAction = typeof SyncAction.Type

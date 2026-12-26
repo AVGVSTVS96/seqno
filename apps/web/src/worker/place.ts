@@ -4,7 +4,7 @@ import { DeviceId } from "@seqno/domain"
 import type { IndexError, Sqlite } from "@seqno/index"
 import { FolderError, GraphFolder } from "@seqno/interop"
 import { Entry, editLogDir } from "@seqno/vault"
-import type { Storage, StorageFailed } from "@seqno/vault"
+import type { PendingUpdate, Storage, StorageFailed } from "@seqno/vault"
 import type { GraphUnavailable } from "@seqno/rpc"
 import type { OpenFile } from "./assets.ts"
 import type { GitPlace } from "./git.ts"
@@ -34,6 +34,7 @@ export interface GraphPlace {
   readonly synced: boolean
   readonly sqlite: Layer.Layer<Sqlite, IndexError>
   readonly indexFile: IndexFile
+  readonly pending?: ((device: DeviceId) => PendingUpdate) | undefined
   readonly mirrorStore: MirrorStore
   readonly starter: Starter | null
   readonly git?: Effect.Effect<GitPlace>

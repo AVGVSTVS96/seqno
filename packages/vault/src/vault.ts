@@ -52,7 +52,14 @@ export class UpdateRejected extends Schema.TaggedError<UpdateRejected>()("Update
   reason: Schema.String,
 }) {}
 
+export interface PendingUpdate {
+  readonly read: Effect.Effect<Option.Option<Uint8Array>, StorageFailed>
+  readonly keep: (bytes: Uint8Array) => Effect.Effect<void, StorageFailed>
+  readonly clear: Effect.Effect<void, StorageFailed>
+}
+
 export interface VaultConfig {
+  readonly pending?: PendingUpdate | undefined
   readonly device: DeviceId
   readonly formerPeers?: readonly string[]
   readonly synced?: boolean
@@ -86,6 +93,7 @@ export interface SyncReport {
   readonly devices: readonly SeenDevice[]
   readonly unread: number
   readonly behind: boolean
+  readonly missingHistory: boolean
   readonly written: readonly string[]
   readonly deleted: readonly string[]
 }
@@ -94,6 +102,7 @@ export class Vault extends Context.Service<
   Vault,
   {
     readonly device: DeviceId
+    readonly recover: Effect.Effect<void, StorageFailed | UpdateRejected>
     readonly writeUpdate: (
       bytes: Uint8Array,
     ) => Effect.Effect<string, UpdateRejected | StorageFailed>
@@ -148,6 +157,7 @@ const given: SyncReport = {
   devices: [],
   unread: 0,
   behind: false,
+  missingHistory: false,
   written: [],
   deleted: [],
 }
@@ -309,7 +319,7 @@ const make = (config: VaultConfig) =>
 
     const uncertain = new Set<string>()
 
-    const writeUpdate = (bytes: Uint8Array) =>
+    const writeUpdate = (bytes: Uint8Array, recovering = false) =>
       lock.withPermits(1)(
         Effect.gen(function* () {
           if (state.abandoned) {
@@ -349,20 +359,37 @@ const make = (config: VaultConfig) =>
 
             if (
               !saved &&
-              !(uncertain.has(path) && Option.isSome(before) && before.value.length === 0)
+              !(
+                (recovering || uncertain.has(path)) &&
+                Option.isSome(before) &&
+                before.value.length === 0
+              )
             ) {
               return yield* new UpdateRejected({ reason: `${path} already exists` })
             }
           }
 
+          const { pending } = config
+
           if (!saved) {
+            if (pending !== undefined && !recovering && !uncertain.has(path)) {
+              yield* pending.keep(bytes)
+            }
+
             uncertain.add(path)
             yield* storage.write(path, bytes)
           }
 
+          if (pending !== undefined && (recovering || uncertain.has(path))) {
+            yield* pending.clear
+          }
+
           uncertain.delete(path)
-          spans.set(path, meta.value.span)
-          consumed.add(path)
+
+          if (!recovering) {
+            spans.set(path, meta.value.span)
+            consumed.add(path)
+          }
 
           return path
         }),
@@ -968,6 +995,7 @@ const make = (config: VaultConfig) =>
             devices: devices.filter((device) => !roster.removed(device.device)),
             unread,
             behind,
+            missingHistory: unavailable,
             written,
             deleted,
           }
@@ -1040,7 +1068,14 @@ const make = (config: VaultConfig) =>
         }),
       )
 
-    return Vault.of({ device: me, writeUpdate, sync, setMirror, follow })
+    const recover =
+      config.pending === undefined
+        ? Effect.void
+        : Effect.flatMap(config.pending.read, (bytes) =>
+            Option.isNone(bytes) ? Effect.void : Effect.asVoid(writeUpdate(bytes.value, true)),
+          )
+
+    return Vault.of({ device: me, writeUpdate, recover, sync, setMirror, follow })
   })
 
 export const layer = (config: VaultConfig): Layer.Layer<Vault, never, Storage> =>

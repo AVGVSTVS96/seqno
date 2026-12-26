@@ -2,7 +2,7 @@ import { Effect, Layer, Schema } from "effect"
 import { LoroDoc, VersionVector } from "loro-crdt"
 import { DeviceId } from "@seqno/domain"
 import { Vault, layer, loroReplica } from "@seqno/vault"
-import type { Storage, VaultChange } from "@seqno/vault"
+import type { PendingUpdate, Storage, VaultChange } from "@seqno/vault"
 
 export const deviceId = Schema.decodeUnknownSync(DeviceId)
 
@@ -13,6 +13,7 @@ export interface DeviceOptions {
   readonly synced?: boolean
   readonly members: readonly string[] | "discover"
   readonly storage: Layer.Layer<Storage>
+  readonly pending?: PendingUpdate
   readonly compactAfterFiles?: number
 }
 
@@ -25,6 +26,7 @@ export const openDevice = (options: DeviceOptions) =>
       Vault,
       layer({
         device: deviceId(options.id),
+        pending: options.pending,
         formerPeers: options.formerPeers ?? [],
         synced: options.synced ?? true,
         members:

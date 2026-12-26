@@ -6,6 +6,7 @@ export {
   UpdateRejected,
   Vault,
   layer,
+  type PendingUpdate,
   type SeenDevice,
   type SyncReport,
   type VaultConfig,
