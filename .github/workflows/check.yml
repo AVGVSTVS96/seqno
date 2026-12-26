@@ -28,6 +28,9 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          if [[ "$BASE" =~ [^0] ]] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 --filter=blob:none origin "$BASE" || echo "Base unavailable. Running all checks."
+          fi
           jobs=$(node scripts/ci-jobs.ts "$BASE")
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
