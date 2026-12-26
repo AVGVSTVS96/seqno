@@ -301,6 +301,47 @@ const make = (config: VaultConfig) =>
       (!mine.has(originalName(name)) && verified.has(name)) ||
       [...acks].some(([device, ack]) => device !== me && ack.verified.has(name))
 
+    const fileCaches = [spans, consumed, blobRoots, alternatives] as const
+
+    const retain = (updates: readonly Listed[], snapshots: readonly Listed[]) => {
+      const files = new Set(updates.map((file) => file.key))
+      const names = new Set(snapshots.map((file) => file.name))
+      const originals = new Set([...names].map(originalName))
+
+      for (const file of snapshots) {
+        files.add(file.key)
+      }
+
+      for (const cache of fileCaches) {
+        for (const key of cache.keys()) {
+          if (!files.has(key)) {
+            cache.delete(key)
+          }
+        }
+      }
+
+      for (const cache of [
+        checked,
+        snapshotVersions,
+        verified,
+        ...[...acks.values()].map((ack) => ack.verified),
+      ]) {
+        for (const name of cache.keys()) {
+          if (!names.has(name)) {
+            cache.delete(name)
+          }
+        }
+      }
+
+      for (const name of mine) {
+        if (!originals.has(name)) {
+          mine.delete(name)
+        }
+      }
+
+      return names
+    }
+
     const occupied = (path: string) => {
       const { exists } = storage
 
@@ -408,6 +449,12 @@ const make = (config: VaultConfig) =>
           const snapshots = yield* listSnapshots
           const updates = yield* listUpdates
           const seenFiles = yield* filesIn(seenDir, seenDir)
+          const present = retain(updates, snapshots)
+
+          if (!seenFiles.some((file) => file.key === seenPath(me))) {
+            state.lastSeen = ""
+          }
+
           const merged: string[] = []
           const waiting: string[] = []
           const written: string[] = []
@@ -795,7 +842,6 @@ const make = (config: VaultConfig) =>
           }
 
           const version = yield* replica.version
-          const present = new Set(snapshots.map((file) => file.name))
 
           const lineage = discover ? yield* lineageOf(replica) : null
           const unavailable = preferred !== undefined && (version[preferred] ?? 0) === 0
@@ -936,7 +982,10 @@ const make = (config: VaultConfig) =>
 
           const remove = (file: Listed) =>
             Effect.map(storage.remove(file.path), () => {
-              spans.delete(file.key)
+              for (const cache of fileCaches) {
+                cache.delete(file.key)
+              }
+
               deleted.push(file.key)
             })
 

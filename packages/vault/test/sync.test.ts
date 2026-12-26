@@ -105,6 +105,40 @@ describe("files that are not downloaded yet", () => {
     )
   }
 
+  it.effect("checks an update again when the file disappears and a partial copy comes back", () =>
+    Effect.gen(function* () {
+      const cloud = cloudOf("dataless", true)
+      const { mac, ipad } = yield* pair(cloud)
+      yield* mac.type("hello")
+      cloud.settle()
+      const path = "updates/mac/1-0.loro"
+      const disk = yield* Effect.provide(Storage, cloud.layer("ipad"))
+      const bytes = yield* disk.read(path)
+      yield* ipad.sync
+      yield* disk.remove(path)
+      yield* ipad.sync
+      yield* disk.write(path, bytes.slice(0, -3))
+      assert.deepStrictEqual((yield* ipad.sync).waiting, [path])
+      yield* disk.write(path, bytes)
+      assert.deepStrictEqual((yield* ipad.sync).waiting, [])
+      assert.strictEqual(ipad.text(), "hello")
+    }),
+  )
+
+  it.effect("puts back its own missing seen file even without new edits", () =>
+    Effect.gen(function* () {
+      const cloud = cloudOf("dataless", true)
+      const { mac } = yield* pair(cloud)
+      yield* mac.type("hello")
+      yield* mac.sync
+      const disk = yield* Effect.provide(Storage, cloud.layer("mac"))
+      const seen = yield* disk.read("seen/mac.json")
+      yield* disk.remove("seen/mac.json")
+      yield* mac.sync
+      assert.deepStrictEqual(yield* disk.read("seen/mac.json"), seen)
+    }),
+  )
+
   it.effect("keeps retrying a truncated file and never merges it", () =>
     Effect.gen(function* () {
       const cloud = cloudOf("dataless", true)
