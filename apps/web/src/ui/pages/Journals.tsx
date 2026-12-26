@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { logseq } from "@seqno/dom"
 import { useAtomValue } from "@effect/atom-react"
 import { NestedLists, readingRow, useVirtualList } from "@seqno/outliner"
@@ -10,36 +11,51 @@ const estimateDay = () => 600
 const insideReferences = ({ target }: MutationRecord) =>
   target instanceof Element && target.closest(".seqno-page-references") !== null
 
-const holdWhileReferencesLoad = (list: HTMLElement, main: HTMLElement) => {
-  let row: HTMLElement | undefined
-  let top = 0
-  let offset = 0
+interface JournalAnchor {
+  settled: boolean
+  row: HTMLElement | undefined
+  top: number
+}
 
+const holdWhileReferencesLoad = (list: HTMLElement, main: HTMLElement, anchor: JournalAnchor) => {
   const remember = () => {
-    offset = main.scrollTop
-    row = offset === 0 ? undefined : readingRow(main)
-    top = row?.getBoundingClientRect().top ?? 0
+    anchor.settled = main.scrollTop > 0
+    anchor.row = anchor.settled ? readingRow(main) : undefined
+    anchor.top = anchor.row?.getBoundingClientRect().top ?? 0
   }
 
   const release = () => {
-    row = undefined
+    anchor.settled = false
+    anchor.row = undefined
   }
 
   const changes = new MutationObserver((records) => {
-    if (row?.isConnected === true && offset === main.scrollTop && records.some(insideReferences)) {
+    if (!anchor.settled) {
+      return
+    }
+
+    const { row, top } = anchor
+
+    if (row?.isConnected !== true) {
+      remember()
+    } else if (records.some(insideReferences)) {
       main.scrollTop += row.getBoundingClientRect().top - top
-      offset = main.scrollTop
+      anchor.top = row.getBoundingClientRect().top
     }
   })
 
   changes.observe(list, { childList: true, subtree: true })
   main.addEventListener("scrollend", remember)
+  main.addEventListener("wheel", release, { capture: true, passive: true })
+  main.addEventListener("touchstart", release, { capture: true, passive: true })
   main.addEventListener("pointerdown", release, true)
   main.addEventListener("keydown", release, true)
 
   return () => {
     changes.disconnect()
     main.removeEventListener("scrollend", remember)
+    main.removeEventListener("wheel", release, true)
+    main.removeEventListener("touchstart", release, true)
     main.removeEventListener("pointerdown", release, true)
     main.removeEventListener("keydown", release, true)
   }
@@ -50,6 +66,7 @@ const Gap = ({ height }: { readonly height: number }) => (
 )
 
 export const Journals = () => {
+  const anchor = useRef<JournalAnchor>({ settled: false, row: undefined, top: 0 })
   const until = useAtomValue(today)
   const days = useAtomValue(journals).filter((page) => (page.journalDay ?? 0) <= until)
 
@@ -70,7 +87,7 @@ export const Journals = () => {
       return detach
     }
 
-    const stop = holdWhileReferencesLoad(element, main)
+    const stop = holdWhileReferencesLoad(element, main, anchor.current)
 
     return () => {
       stop()

@@ -61,17 +61,31 @@ export const flingTo = async (page: Page, stops: readonly number[], items?: stri
           continue
         }
 
-        const anchor = shown("[role=treeitem]").find(
-          (row) => row.getBoundingClientRect().top >= box.top,
-        )
+        const firstRow = () =>
+          shown("[role=treeitem]").find((row) => row.getBoundingClientRect().top >= box.top)
 
-        const before = anchor?.getBoundingClientRect().top ?? 0
+        let anchor = firstRow()
+
+        for (let wait = 0; anchor === undefined && wait < 30; wait++) {
+          await frame()
+          anchor = firstRow()
+        }
+
+        if (anchor === undefined) {
+          throw new Error(`No block appeared after landing at ${stop}`)
+        }
+
+        const before = anchor.getBoundingClientRect().top
 
         for (let wait = 0; wait < 30; wait++) {
           await frame()
         }
 
-        const after = anchor?.isConnected === true ? anchor.getBoundingClientRect().top : -1
+        if (!anchor.isConnected) {
+          throw new Error(`The first visible block disappeared after landing at ${stop}`)
+        }
+
+        const after = anchor.getBoundingClientRect().top
         landings.push({
           gaps: shown(".seqno-gap, .seqno-journals-gap").length,
           filled: shown(run.items).length > 0,
